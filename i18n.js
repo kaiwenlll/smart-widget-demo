@@ -52,7 +52,11 @@ window.I18N_EN = {
   const pick = l => (l === 'en' || l === 'zh' ? l : null);
   let ls = null;
   try { ls = localStorage.getItem(KEY); } catch {}
-  let lang = pick(new URLSearchParams(location.search).get('lang')) || pick(ls) || (/^zh/i.test(navigator.language) ? 'zh' : 'en');
+  let inherited = null;
+  try { if (window !== top) inherited = pick(parent.I18N && parent.I18N.lang); } catch {}
+  const asked = pick(new URLSearchParams(location.search).get('lang'));
+  let lang = asked || inherited || pick(ls) || (/^zh/i.test(navigator.language) ? 'zh' : 'en');
+  if (asked) try { localStorage.setItem(KEY, asked); } catch {}
 
   // originals, so switching back to 中 restores exactly what the page rendered
   const textOrig = new WeakMap(), attrOrig = new WeakMap();
@@ -166,6 +170,12 @@ window.I18N_EN = {
 
   function start() {
     mountPill();
+    // embedded demos can't see this page's ?lang, so hand it down whenever a frame (re)loads
+    for (const f of document.querySelectorAll('iframe')) {
+      const send = () => f.contentWindow?.postMessage({ lang }, '*');
+      f.addEventListener('load', send);
+      send();
+    }
     mo.observe(document.documentElement, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ATTRS });
     apply();
   }
