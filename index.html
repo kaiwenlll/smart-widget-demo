@@ -35,6 +35,7 @@
   #switch.dark .thumb { background: #3f3f46; }
   @media (prefers-reduced-motion: reduce) { #switch .thumb { transition: none; } }
 </style>
+<script src="i18n.js"></script>
 </head>
 <body>
 <iframe id="f-pomodoro" src="pomodoro.html" title="番茄钟"></iframe>
@@ -67,6 +68,7 @@ function show(id) {
   document.getElementById('f-' + id).contentWindow.focus();
 }
 sw.addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (b) show(b.dataset.w); });
+addEventListener('langchange', () => current && show(current));
 
 /* follow each demo's light/dark toggle so the switch stays legible */
 addEventListener('message', e => {
