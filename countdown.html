@@ -1,0 +1,674 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>Smart Widget · Countdown</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  /* Peru tokens, resolved from the Figma file */
+  :root {
+    --paper: #f4f4f5;
+    --dot: #d4d4d8;
+    --surface-2: #ffffff;        /* color/surface/secondary */
+    --border-default: #d4d4d8;   /* color/border/default */
+    --raised: #ffffff;           /* color/fill/raised */
+    --label-1: #27272a;          /* color/label/primary */
+    --label-2: #52525c;          /* color/label/secondary */
+    --label-3: #71717b;          /* color/label/tertiary */
+    --fill-3: rgba(24, 24, 27, .1);  /* color/fill/tertiary */
+    --fill-primary: #27272a;     /* color/fill/primary */
+    --on-primary: #ffffff;
+    --success: #00a63e;          /* color/status/success */
+    --danger: #e7000b;
+    --select: #3b82f6;
+    --white: #ffffff;            /* color/white, never flips with theme */
+    --shadow: 0 3px 8px rgba(16, 24, 40, .10), 0 1px 3px rgba(16, 24, 40, .15);
+    --menu-shadow: 0 2px 8px rgba(16, 24, 40, .12), 0 0 0 .5px rgba(16, 24, 40, .08);
+    --pop-shadow: 0 12px 32px rgba(16, 24, 40, .16), 0 0 0 .5px rgba(16, 24, 40, .08);
+  }
+  body.dark {
+    --paper: #18181b;
+    --dot: #3f3f46;
+    --surface-2: #27272a;
+    --border-default: #52525c;
+    --raised: #27272a;
+    --label-1: #f4f4f5;
+    --label-2: #9f9fa9;
+    --label-3: #9f9fa9;
+    --fill-3: rgba(255, 255, 255, .12);
+    --fill-primary: #f4f4f5;
+    --on-primary: #27272a;
+    --success: #00c950;
+    --danger: #ff6467;
+    --shadow: 0 3px 8px rgba(0, 0, 0, .35), 0 1px 3px rgba(0, 0, 0, .25);
+    --menu-shadow: 0 2px 8px rgba(0, 0, 0, .4), 0 0 0 .5px rgba(255, 255, 255, .08);
+    --pop-shadow: 0 12px 32px rgba(0, 0, 0, .5), 0 0 0 .5px rgba(255, 255, 255, .08);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: Geist, -apple-system, "SF Pro Text", "PingFang SC", sans-serif; }
+  button, input { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; }
+  button { cursor: pointer; }
+  svg { display: block; }
+  .ico { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .hidden { display: none !important; }
+
+  #paper {
+    position: fixed; inset: 0;
+    background-color: var(--paper);
+    background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
+    background-size: 20px 20px;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+    transition: background-color .3s;
+  }
+
+  /* ---------- object menu (shared) ---------- */
+  .menu {
+    position: absolute; display: none; align-items: center; gap: 4px; padding: 4px; height: 44px;
+    background: var(--raised); border: .5px solid var(--border-default); border-radius: 999px;
+    box-shadow: var(--menu-shadow); white-space: nowrap; z-index: 20;
+  }
+  .menu.open { display: flex; }
+  .menu .item {
+    height: 36px; min-width: 36px; padding: 0 8px; border-radius: 999px;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    font-size: 13px; font-weight: 500; color: var(--label-1); font-variant-numeric: tabular-nums;
+  }
+  .menu .item:hover, .menu .item.on { background: var(--fill-3); }
+  .menu .item.icon { padding: 0; width: 36px; }
+  .menu .item.danger { color: var(--danger); }
+  .menu .item .muted { color: var(--label-3); }
+  .menu .item .txt { max-width: 96px; overflow: hidden; text-overflow: ellipsis; }
+  .menu .sep { width: 1px; height: 20px; background: var(--border-default); }
+  .swatch { width: 20px; height: 20px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+
+  /* ---------- native popover (shared) ---------- */
+  #pop {
+    position: absolute; z-index: 30; display: none;
+    background: var(--raised); border-radius: 26px; box-shadow: var(--pop-shadow);
+    color: var(--label-1);
+  }
+  #pop.open { display: block; }
+  #pop .arrow { position: absolute; width: 28px; height: 13px; overflow: hidden; left: 0; }
+  #pop .arrow::before {
+    content: ""; position: absolute; left: 5px; width: 18px; height: 18px; border-radius: 3px;
+    background: var(--raised); transform: rotate(45deg);
+  }
+  #pop[data-side="bottom"] .arrow { top: 100%; }
+  #pop[data-side="bottom"] .arrow::before { top: -10px; box-shadow: 1px 1px 0 .5px rgba(16,24,40,.06); }
+  #pop[data-side="top"] .arrow { bottom: 100%; }
+  #pop[data-side="top"] .arrow::before { top: 4px; }
+
+  .icongrid { padding: 16px; display: grid; grid-template-columns: repeat(6, 44px); gap: 4px; }
+  .icongrid button { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; color: var(--label-1); font-size: 12px; font-weight: 500; }
+  .icongrid button:hover { background: var(--fill-3); }
+  .icongrid button.on { background: var(--fill-3); }
+
+  .colorgrid { padding: 12px 16px; display: grid; grid-template-columns: repeat(4, 44px); gap: 8px 12px; }
+  .colorgrid button { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; }
+  .colorgrid .dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); transition: transform .15s ease-out; }
+  .colorgrid button:hover .dot { transform: scale(1.08); }
+  .colorgrid button.on .dot { box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--label-1); }
+
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field label { font-size: 12px; line-height: 16px; font-weight: 500; color: var(--label-2); padding-left: 4px; }
+  .field .input {
+    height: 44px; padding: 0 14px; border-radius: 14px; width: 100%;
+    background: var(--surface-2); border: 1px solid var(--border-default);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    font-size: 15px; color: var(--label-1); text-align: left; outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  .field .input:focus, .field .input.focus { border-color: var(--label-1); box-shadow: 0 0 0 3px var(--fill-3); }
+  .field .input::placeholder { color: var(--label-3); }
+  .field .input .ph { color: var(--label-3); }
+  .popfield { padding: 14px 16px 16px; width: 240px; }
+
+  .cal { width: 300px; padding: 14px 14px 12px; font-variant-numeric: tabular-nums; }
+  .cal .head { display: flex; align-items: center; height: 32px; padding: 0 4px 0 6px; }
+  .cal .month { font-size: 15px; font-weight: 600; flex: 1; }
+  .cal .nav { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: var(--label-1); }
+  .cal .nav:hover { background: var(--fill-3); }
+  .cal .grid { display: grid; grid-template-columns: repeat(7, 1fr); margin-top: 6px; }
+  .cal .wd { font-size: 11px; font-weight: 500; color: var(--label-3); text-align: center; height: 20px; letter-spacing: .02em; }
+  .cal .day { height: 38px; display: grid; place-items: center; font-size: 16px; }
+  .cal .day span { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; transition: background-color .12s; }
+  .cal .day:hover span { background: var(--fill-3); }
+  .cal .day.today span { font-weight: 600; }
+  .cal .day.today:not(.sel) span { box-shadow: inset 0 0 0 1px var(--border-default); }
+  .cal .day.sel span { background: var(--fill-primary); color: var(--on-primary); font-weight: 600; }
+
+  /* ---------- sticker ---------- */
+  .sticker { position: absolute; transform-origin: 50% 50%; touch-action: none; cursor: grab; }
+  .sticker.dragging { cursor: grabbing; }
+  .sticker .body { position: relative; }
+  .pill {
+    position: absolute; left: 0; top: 0; transform-origin: 0 0;
+    display: flex; align-items: center; gap: 12px; height: 72px; padding: 0 24px 0 20px;
+    border-radius: 20px; background: var(--bg); color: var(--fg);
+    box-shadow: 0 0 0 6px var(--white), var(--shadow);
+    white-space: nowrap; transition: background-color .3s, color .3s;
+  }
+  .pill .glyph { width: 30px; height: 30px; flex: none; opacity: var(--dim); transition: opacity .3s; }
+  .pill .glyph svg { width: 30px; height: 30px; }
+  .pill .glyph .ico { stroke-width: 2; }
+  .pill .text { font-size: 32px; line-height: 44px; font-weight: 600; letter-spacing: -.01em; display: flex; gap: 9px; }
+  .pill .text .d { opacity: var(--dim); transition: opacity .3s; }
+  .pill .text span { display: inline-block; }
+
+  .selbox { position: absolute; border: 1.5px solid var(--select); border-radius: 4px; pointer-events: none; display: none; }
+  .sticker.selected .selbox { display: block; }
+  .handle {
+    position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 3px;
+    background: #fff; border: 1.5px solid var(--select); pointer-events: auto; cursor: nwse-resize; touch-action: none;
+  }
+  .handle.tr, .handle.bl { cursor: nesw-resize; }
+  .handle::after { content: ""; position: absolute; inset: -10px; }
+  .rot { position: absolute; left: 50%; top: 100%; width: 28px; height: 56px; margin-left: -14px; pointer-events: none; }
+  .rot::before { content: ""; position: absolute; left: 13.25px; top: 0; width: 1.5px; height: 28px; background: var(--select); }
+  .rot button {
+    position: absolute; left: 0; top: 28px; width: 28px; height: 28px; border-radius: 50%;
+    background: #fff; border: 1.5px solid var(--select); color: var(--select);
+    display: grid; place-items: center; pointer-events: auto; cursor: grab; touch-action: none;
+  }
+  .rot button::after { content: ""; position: absolute; inset: -8px; }
+
+  /* ---------- demo chrome ---------- */
+  #hint { position: fixed; left: 20px; top: 20px; font-size: 13px; line-height: 20px; color: var(--label-2); pointer-events: none; z-index: 10; }
+  .bar {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 6px; align-items: center; padding: 6px;
+    background: var(--raised); border-radius: 999px; box-shadow: var(--menu-shadow);
+    font-size: 13px; color: var(--label-1); z-index: 10; white-space: nowrap;
+  }
+  #hud { bottom: 24px; }
+  #clock { bottom: 76px; }
+  .bar button { height: 32px; padding: 0 12px; border-radius: 999px; }
+  .bar button:hover { background: var(--fill-3); }
+  .bar button.on { background: var(--fill-3); }
+  .bar .sep { width: 1px; height: 20px; background: var(--border-default); }
+  .bar .cap { padding: 0 6px 0 10px; color: var(--label-3); }
+  #today { min-width: 132px; text-align: center; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="paper"></div>
+<div id="pop"><div class="arrow"></div><div class="content"></div></div>
+
+<div id="hint">
+  贴纸：点一下选中，拖动移动；四角等比缩放，底部手柄旋转<br>
+  上方菜单：图标 · 标题 · 日期 · 颜色 · 复制 · 删除<br>
+  底部「模拟日期」：快进到前一天、当天，看状态切换
+</div>
+
+<div id="clock" class="bar">
+  <span class="cap">模拟日期</span>
+  <button data-shift="-1">−1 天</button>
+  <span id="today"></span>
+  <button data-shift="1">+1 天</button>
+  <span class="sep"></span>
+  <button data-jump="1">前一天</button>
+  <button data-jump="0">当天</button>
+  <button data-jump="-3">已过 3 天</button>
+  <span class="sep"></span>
+  <button id="realToday">回到今天</button>
+</div>
+<div id="hud" class="bar">
+  <button id="addSticker">+ 贴纸</button>
+  <span class="sep"></span>
+  <button id="theme">深色</button>
+</div>
+
+
+<script>
+const svg = (inner, size = 24, cls = 'ico') => `<svg class="${cls}" width="${size}" height="${size}" viewBox="0 0 24 24">${inner}</svg>`;
+
+/* 30 sticker glyphs, same order as the Figma icon popover */
+const GLYPHS = [
+  ['grad', '<path d="M2 9.5 12 4.5l10 5-10 5z"/><path d="M6 11.5V16c0 1.4 2.7 3 6 3s6-1.6 6-3v-4.5"/><path d="M22 9.5V15"/>'],
+  ['book', '<path d="M12 7C10.2 5.6 7.5 5 3.5 5v13c4 0 6.7.6 8.5 2 1.8-1.4 4.5-2 8.5-2V5c-4 0-6.7.6-8.5 2z"/><path d="M12 7v13"/>'],
+  ['calendar', '<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>'],
+  ['alarm', '<circle cx="12" cy="13" r="7.5"/><path d="M12 9.5V13l2.5 2M5 3 2.5 5.5M19 3l2.5 2.5"/>'],
+  ['target', '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'],
+  ['trophy', '<path d="M7 4h10v5a5 5 0 0 1-10 0z"/><path d="M7 6H4.5a3 3 0 0 0 3 4.5M17 6h2.5a3 3 0 0 1-3 4.5M12 14v3.5M8 21h8M9.5 21c0-2 1-3.5 2.5-3.5s2.5 1.5 2.5 3.5"/>'],
+  ['smile', '<circle cx="12" cy="12" r="9.5"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9.5h.01M15 9.5h.01" stroke-width="2.6"/>'],
+  ['wink', '<circle cx="12" cy="12" r="9.5"/><path d="M8 14s1.5 2 4 2 4-2 4-2M7.8 9.6h2.4"/><path d="M15 9.5h.01" stroke-width="2.6"/>'],
+  ['heart', '<path d="M12 20s-8-4.6-8-10.4A4.3 4.3 0 0 1 12 7a4.3 4.3 0 0 1 8 2.6C20 15.4 12 20 12 20z"/>'],
+  ['thumb', '<path d="M7 21H4.5a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1H7m0 10V11m0 10h9.3a2 2 0 0 0 2-1.6l1.4-7A2 2 0 0 0 17.7 10H14V5.5A2.5 2.5 0 0 0 11.5 3L7 11"/>'],
+  ['star', '<path d="M12 3.2l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17.2l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>'],
+  ['checkc', '<circle cx="12" cy="12" r="9.5"/><path d="M8 12.2l2.8 2.8L16 9.5"/>'],
+  ['cat', '<path d="M4.5 3.5 8 8h8l3.5-4.5V13a7.5 7.5 0 0 1-15 0z"/><path d="M11 15.5h2l-1 1z"/><path d="M9 12h.01M15 12h.01" stroke-width="2.6"/>'],
+  ['dog', '<path d="M6.5 8a5.5 5.5 0 0 1 11 0v6a5.5 5.5 0 0 1-11 0z"/><path d="M7 6.2C5 5 3 6 3 9s1.2 4.5 3 4.5M17 6.2c2-1.2 4 0 4 2.8s-1.2 4.5-3 4.5M10.8 15.5h2.4L12 17z"/><path d="M10 11h.01M14 11h.01" stroke-width="2.6"/>'],
+  ['rabbit', '<path d="M9.8 10C8.2 7 8.2 2.8 9.6 2.8S11.5 6.5 11 10M14.2 10c1.6-3 1.6-7.2.2-7.2S12.5 6.5 13 10"/><circle cx="12" cy="15.5" r="6"/><path d="M11.2 17.2h1.6L12 18z"/><path d="M10 14.5h.01M14 14.5h.01" stroke-width="2.6"/>'],
+  ['bird', '<path d="M4 14c0-5 4-9 9-9a5 5 0 0 1 5 5l3.5 1.2-3.6 1.8C17 17 13.5 19 9.5 19L4 20z"/><path d="M8 14c2 0 4-1 5-3"/><path d="M14.5 8.5h.01" stroke-width="2.6"/>'],
+  ['fox', '<path d="M3 3.5 7.5 8h9L21 3.5 20 13l-8 7.5L4 13z"/><path d="M8 13.5 12 17l4-3.5"/><path d="M9 11h.01M15 11h.01" stroke-width="2.6"/>'],
+  ['bear', '<circle cx="6" cy="6.5" r="2.5"/><circle cx="18" cy="6.5" r="2.5"/><circle cx="12" cy="13" r="8"/><path d="M10 16.2c.6.6 1.2.8 2 .8s1.4-.2 2-.8M11 14.5h2"/><path d="M9 11h.01M15 11h.01" stroke-width="2.6"/>'],
+  ['gift', '<rect x="3" y="8" width="18" height="4.5" rx="1"/><path d="M5 12.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-7.5M12 8v13M12 8S10.5 3.5 8 4s-.5 4 4 4zM12 8s1.5-4.5 4-4 .5 4-4 4z"/>'],
+  ['plane', '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>'],
+  ['rocket', '<path d="M4.5 16.5c-1.5 1.3-2 5-2 5s3.7-.5 5-2c.7-.8.7-2.1-.1-2.9a2.2 2.2 0 0 0-2.9-.1zM12 15l-3-3a22 22 0 0 1 2-4A12.9 12.9 0 0 1 22 2c0 2.7-.8 7.5-6 11a22 22 0 0 1-4 2z"/><path d="M9 12H4s.6-3 2-4c1.6-1.1 5 0 5 0M12 15v5s3-.6 4-2c1.1-1.6 0-5 0-5"/>'],
+  ['music', '<path d="M9 18V5.5l11-2V16"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>'],
+  ['coffee', '<path d="M17 9h1a3.5 3.5 0 0 1 0 7h-1M3.5 9H17v8a4 4 0 0 1-4 4H7.5a4 4 0 0 1-4-4zM7 2.5v3M10.5 2.5v3M14 2.5v3"/>'],
+  ['zap', '<path d="M13 2.5 4 14h7l-1 7.5 9-11.5h-7z"/>'],
+  ['flag', '<path d="M4.5 21.5V4M4.5 4h13l-2.5 4.5 2.5 4.5h-13"/>'],
+  ['sun', '<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M2.5 12h2M19.5 12h2M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>'],
+  ['moon', '<path d="M20.5 13.5A8.5 8.5 0 1 1 10.5 3.5a6.6 6.6 0 0 0 10 10z"/>'],
+  ['feather', '<path d="M20.2 12.2a6 6 0 0 0-8.5-8.5L5 10.5V19h8.5zM16 8 2.5 21.5M17.5 15H9"/>'],
+  ['cloudsun', '<path d="M9 2.5v1.5M3.3 4.8l1 1M15.7 4.8l-1 1M13.2 10.7A4 4 0 1 0 6.3 11.6"/><path d="M15.5 21H8a4 4 0 1 1 1.2-7.8 5 5 0 0 1 9.3 1.8 3 3 0 0 1-3 6z"/>'],
+  ['none', null],
+];
+const GLYPH = Object.fromEntries(GLYPHS);
+
+const UI = {
+  chevron: svg('<path d="M6 9l6 6 6-6"/>', 16),
+  type: svg('<path d="M4.5 7V4.5h15V7M9 19.5h6M12 4.5v15"/>', 18),
+  cal: svg('<rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/>', 18),
+  copy: svg('<path d="M16 16v2.8c0 1.1 0 1.7-.2 2.1a2 2 0 0 1-.9.9c-.4.2-1 .2-2.1.2H5.2c-1.1 0-1.7 0-2.1-.2a2 2 0 0 1-.9-.9C2 20.5 2 19.9 2 18.8v-7.6c0-1.1 0-1.7.2-2.1a2 2 0 0 1 .9-.9C3.5 8 4.1 8 5.2 8H8m3.2 8h7.6c1.1 0 1.7 0 2.1-.2a2 2 0 0 0 .9-.9c.2-.4.2-1 .2-2.1V5.2c0-1.1 0-1.7-.2-2.1a2 2 0 0 0-.9-.9C20.5 2 19.9 2 18.8 2h-7.6c-1.1 0-1.7 0-2.1.2a2 2 0 0 0-.9.9C8 3.5 8 4.1 8 5.2v7.6c0 1.1 0 1.7.2 2.1a2 2 0 0 0 .9.9c.4.2 1 .2 2.1.2z"/>', 20),
+  trash: svg('<path d="M9 3h6M3 6h18m-2 0-.7 10.5c-.1 1.6-.2 2.4-.5 3a3 3 0 0 1-1.3 1.2c-.6.3-1.4.3-3 .3h-3c-1.6 0-2.4 0-3-.3a3 3 0 0 1-1.3-1.2c-.3-.6-.4-1.4-.5-3L5 6m5 4.5v5m4-5v5"/>', 20),
+  left: svg('<path d="M15 6l-6 6 6 6"/>', 20),
+  right: svg('<path d="M9 6l6 6-6 6"/>', 20),
+  rotate: svg('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4.5V11h-6.5"/>', 14),
+  done: svg('<circle cx="12" cy="12" r="9.5"/><path d="M8 12.2l2.8 2.8L16 9.5"/>'),
+};
+
+/* sticker colours: bg, text colour, opacity of the non-key words */
+const COLORS = [
+  { id: 'black',  bg: '#27272a', fg: '#ffffff', dim: .55 },
+  { id: 'white',  bg: 'var(--white)', fg: '#27272a', dim: .5 },
+  { id: 'blue',   bg: '#0d8bf2', fg: '#ffffff', dim: .65 },
+  { id: 'green',  bg: '#00a63e', fg: '#ffffff', dim: .6 },
+  { id: 'yellow', bg: '#ffd230', fg: '#27272a', dim: .5 },
+  { id: 'orange', bg: '#e17100', fg: '#ffffff', dim: .6 },
+  { id: 'pink',   bg: '#ff637e', fg: '#ffffff', dim: .6 },
+  { id: 'purple', bg: '#8e51ff', fg: '#ffffff', dim: .6 },
+];
+const COLOR = Object.fromEntries(COLORS.map(c => [c.id, c]));
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const paper = document.getElementById('paper');
+const DAY = 86400000;
+const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+const MON = MONTHS.map(m => m.slice(0, 3));
+const WD = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+
+/* ---------- dates (UTC day numbers, no timezone drift) ---------- */
+const realToday = (() => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY; })();
+let offset = 0;
+const today = () => realToday + offset;
+const ymd = n => { const d = new Date(n * DAY); return [d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), d.getUTCDay()]; };
+const dayOf = (y, m, d) => Date.UTC(y, m, d) / DAY;
+const fmtShort = n => { const [y, m, d] = ymd(n); return `${MON[m]} ${d}, ${y}`; };
+const fmtLong = n => { const [y, m, d, w] = ymd(n); return `${WD[w]}, ${MON[m]} ${d}, ${y}`; };
+const DEFAULT_TARGET = dayOf(2027, 5, 7);
+
+/* ---------- popover ---------- */
+const Pop = (() => {
+  const el = document.getElementById('pop');
+  const content = el.querySelector('.content');
+  const arrow = el.querySelector('.arrow');
+  let owner = null, onClose = null, anchorRef = null, sideRef = 'bottom';
+  el.addEventListener('pointerdown', e => e.stopPropagation());
+  function place(anchor, side) {
+    const a = typeof anchor === 'function' ? anchor() : anchor;
+    if (!a) return;
+    const r = a.getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const cx = r.left + r.width / 2;
+    const left = Math.max(8, Math.min(innerWidth - w - 8, cx - w / 2));
+    const above = r.top - 8 - 13 - h, below = r.bottom + 8 + 13;
+    if (side === 'top' && below + h > innerHeight - 8 && above >= 8) side = 'bottom';
+    el.dataset.side = side;
+    const top = side === 'bottom' ? Math.max(8, above) : below;
+    el.style.left = left + 'px';
+    el.style.top = top + 'px';
+    arrow.style.left = Math.max(18, Math.min(w - 46, cx - left - 14)) + 'px';
+  }
+  return {
+    get owner() { return owner; },
+    open(key, anchor, html, { side = 'bottom', bind, close } = {}) {
+      this.close();
+      owner = key; onClose = close; anchorRef = anchor; sideRef = side;
+      el.dataset.side = side;
+      content.innerHTML = html;
+      el.classList.add('open');
+      bind && bind(content);
+      place(anchor, side);
+      if (!reduced) el.animate(
+        [{ opacity: 0, transform: `translateY(${side === 'bottom' ? 6 : -6}px) scale(.97)` }, { opacity: 1, transform: 'none' }],
+        { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    },
+    reposition() { if (owner) place(anchorRef, sideRef); },
+    close() {
+      if (!owner) return;
+      el.classList.remove('open');
+      const cb = onClose; owner = null; onClose = null;
+      cb && cb();
+    },
+  };
+})();
+
+function calendarHTML(view, selected) {
+  const [vy, vm] = view;
+  const first = dayOf(vy, vm, 1);
+  const startW = ymd(first)[3];
+  const len = dayOf(vy, vm + 1, 1) - first;
+  let cells = WD.map(w => `<div class="wd">${w.toUpperCase()}</div>`).join('');
+  for (let i = 0; i < startW; i++) cells += '<div></div>';
+  for (let d = 1; d <= len; d++) {
+    const n = first + d - 1;
+    const cls = ['day', n === today() && 'today', n === selected && 'sel'].filter(Boolean).join(' ');
+    cells += `<button class="${cls}" data-day="${n}"><span>${d}</span></button>`;
+  }
+  return `<div class="cal"><div class="head"><span class="month">${MONTHS[vm]} ${vy}</span>
+    <button class="nav" data-nav="-1" aria-label="上个月">${UI.left}</button>
+    <button class="nav" data-nav="1" aria-label="下个月">${UI.right}</button></div>
+    <div class="grid">${cells}</div></div>`;
+}
+function openCalendar(key, anchor, selected, side, onPick, onClose) {
+  let [y, m] = ymd(selected ?? today());
+  const render = c => {
+    c.innerHTML = calendarHTML([y, m], selected);
+  };
+  Pop.open(key, anchor, '', {
+    side, close: onClose,
+    bind: c => {
+      render(c);
+      c.addEventListener('click', e => {
+        const nav = e.target.closest('[data-nav]');
+        if (nav) { m += +nav.dataset.nav; if (m < 0) { m = 11; y--; } if (m > 11) { m = 0; y++; } render(c); Pop.reposition(); return; }
+        const day = e.target.closest('[data-day]');
+        if (day) { selected = +day.dataset.day; onPick(selected); Pop.close(); }
+      });
+    },
+  });
+}
+
+/* ---------- selection ---------- */
+const items = [];
+let selected = null;
+function select(w) {
+  if (selected === w) return;
+  Pop.close();
+  if (selected) selected.setSelected(false);
+  selected = w;
+  if (w) w.setSelected(true);
+}
+paper.addEventListener('pointerdown', () => { Pop.close(); select(null); });
+
+/* ---------- state of a countdown ---------- */
+function phase(target) {
+  const diff = target - today();
+  if (diff > 1) return { key: 'counting', diff };
+  if (diff === 1) return { key: 'tomorrow', diff };
+  if (diff === 0) return { key: 'today', diff };
+  return { key: 'past', diff };
+}
+
+/* ---------- sticker ---------- */
+class Sticker {
+  constructor(o = {}) {
+    this.title = o.title ?? 'Final Exam';
+    this.target = o.target ?? DEFAULT_TARGET;
+    this.icon = o.icon ?? 'grad';
+    this.color = o.color ?? 'black';
+    this.x = o.x; this.y = o.y;
+    this.s = o.s ?? 1;
+    this.r = o.r ?? 0;
+    this.lastPhase = null;
+    this.lastNum = null;
+
+    this.el = document.createElement('div');
+    this.el.className = 'sticker';
+    this.el.innerHTML = `<div class="body"><div class="pill"><span class="glyph"></span><span class="text"></span></div></div>
+      <div class="selbox">
+        <i class="handle tl" style="left:0;top:0"></i><i class="handle tr" style="left:100%;top:0"></i>
+        <i class="handle bl" style="left:0;top:100%"></i><i class="handle br" style="left:100%;top:100%"></i>
+        <div class="rot"><button aria-label="旋转">${UI.rotate}</button></div>
+      </div>`;
+    this.menu = document.createElement('div');
+    this.menu.className = 'menu';
+    paper.append(this.el, this.menu);
+    this.body = this.el.querySelector('.body');
+    this.pill = this.el.querySelector('.pill');
+    this.selEl = this.el.querySelector('.selbox');
+
+    this.el.addEventListener('pointerdown', e => this.onDown(e));
+    this.menu.addEventListener('pointerdown', e => e.stopPropagation());
+    this.menu.addEventListener('click', e => this.onMenu(e));
+    items.push(this);
+    this.render(false);
+  }
+
+  get phase() { return phase(this.target); }
+
+  render(animate = true) {
+    const ph = this.phase;
+    const c = ph.key === 'today' ? { bg: 'var(--success)', fg: '#ffffff', dim: .7 } : COLOR[this.color];
+    this.pill.style.setProperty('--bg', c.bg);
+    this.pill.style.setProperty('--fg', c.fg);
+    this.pill.style.setProperty('--dim', c.dim);
+
+    const t = this.title.trim();
+    const n = Math.abs(ph.diff);
+    const unit = n === 1 ? 'day' : 'days';
+    let parts;
+    if (ph.key === 'counting') parts = [[`${n.toLocaleString('en-US')} ${unit}`, 1], t && [`to ${t}`, 0]];
+    else if (ph.key === 'tomorrow') parts = t ? [[`${t} is`, 0], ['tomorrow', 1]] : [['Tomorrow', 1]];
+    else if (ph.key === 'today') parts = t ? [[`${t} is`, 0], ['today', 1]] : [['Today', 1]];
+    else parts = [[`${n.toLocaleString('en-US')} ${unit}`, 1], [t ? `since ${t}` : 'ago', 0]];
+    const text = this.pill.querySelector('.text');
+    text.innerHTML = parts.filter(Boolean).map(([s, key]) => `<span class="${key ? 'k' : 'd'}">${s.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</span>`).join('');
+
+    const glyph = this.pill.querySelector('.glyph');
+    const g = ph.key === 'today' ? UI.done : GLYPH[this.icon] && svg(GLYPH[this.icon], 30);
+    glyph.innerHTML = g || '';
+    glyph.classList.toggle('hidden', !g);
+
+    const changedPhase = this.lastPhase !== null && this.lastPhase !== ph.key;
+    const changedNum = this.lastNum !== null && this.lastNum !== ph.diff;
+    if (animate && !reduced) {
+      if (ph.key === 'today' && changedPhase) {
+        this.pill.animate(
+          [{ transform: `scale(${this.s})` }, { transform: `scale(${this.s * 1.06})`, offset: .35 }, { transform: `scale(${this.s * .99})`, offset: .7 }, { transform: `scale(${this.s})` }],
+          { duration: 800, easing: 'ease-out' });
+        glyph.animate([{ transform: 'scale(0) rotate(-30deg)' }, { transform: 'scale(1.2)', offset: .6 }, { transform: 'none' }], { duration: 500, easing: 'cubic-bezier(.3,1.2,.5,1)' });
+      } else if (changedPhase || changedNum) {
+        const key = text.querySelector('.k');
+        const dir = this.lastNum !== null && ph.diff > this.lastNum ? 1 : -1;
+        key && key.animate([{ transform: `translateY(${dir * -40}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
+    }
+    this.lastPhase = ph.key;
+    this.lastNum = ph.diff;
+    this.layout();
+    if (this.isSelected) this.renderMenu();
+  }
+
+  layout() {
+    const w = this.pill.offsetWidth, h = this.pill.offsetHeight, s = this.s;
+    this.pill.style.transform = `scale(${s})`;
+    this.body.style.width = w * s + 'px';
+    this.body.style.height = h * s + 'px';
+    const ring = 6 * s;
+    Object.assign(this.selEl.style, { left: -ring + 'px', top: -ring + 'px', width: w * s + 2 * ring + 'px', height: h * s + 2 * ring + 'px' });
+    this.el.style.left = this.x - (w * s) / 2 + 'px';
+    this.el.style.top = this.y - (h * s) / 2 + 'px';
+    this.el.style.transform = `rotate(${this.r}deg)`;
+    this.placeMenu();
+  }
+
+  setSelected(on) {
+    this.isSelected = on;
+    this.el.classList.toggle('selected', on);
+    this.menu.classList.toggle('open', on);
+    if (on) { this.el.style.zIndex = ++Sticker.z; this.renderMenu(); }
+  }
+
+  placeMenu() {
+    if (!this.isSelected) return;
+    const r = this.selEl.getBoundingClientRect();
+    const mw = this.menu.offsetWidth;
+    const left = Math.max(8, Math.min(innerWidth - mw - 8, r.left + r.width / 2 - mw / 2));
+    this.menu.style.left = left + 'px';
+    this.menu.style.top = Math.max(8, r.top - 16 - 44) + 'px';
+    if (Pop.owner && Pop.owner.startsWith(this.id + ':')) Pop.reposition();
+  }
+
+  renderMenu() {
+    const owner = Pop.owner;
+    const on = k => owner === this.key(k) ? ' on' : '';
+    const t = this.title.trim();
+    const glyph = GLYPH[this.icon] ? svg(GLYPH[this.icon], 20) : '<span class="muted" style="font-size:12px">None</span>';
+    const c = COLOR[this.color];
+    this.menu.innerHTML =
+      `<button class="item${on('icon')}" data-act="icon" style="width:64px">${glyph}<span class="muted">${UI.chevron}</span></button>` +
+      `<span class="sep"></span>` +
+      `<button class="item${on('title')}" data-act="title">${UI.type}<span class="txt${t ? '' : ' muted'}">${t || 'Title'}</span></button>` +
+      `<button class="item${on('date')}" data-act="date">${UI.cal}<span>${fmtShort(this.target)}</span></button>` +
+      `<span class="sep"></span>` +
+      `<button class="item icon${on('color')}" data-act="color" aria-label="颜色"><span class="swatch" style="background:${c.bg}"></span></button>` +
+      `<span class="sep"></span>` +
+      `<button class="item icon" data-act="copy" aria-label="复制">${UI.copy}</button>` +
+      `<button class="item icon danger" data-act="delete" aria-label="删除">${UI.trash}</button>`;
+    this.placeMenu();
+  }
+
+  key(k) { return this.id + ':' + k; }
+
+  onMenu(e) {
+    let b = e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'copy') return this.duplicate();
+    if (act === 'delete') return this.destroy();
+    if (Pop.owner === this.key(act)) return Pop.close();
+    const closeCb = () => this.isSelected && this.renderMenu();
+    b = () => this.menu.querySelector(`[data-act="${act}"]`);
+    if (act === 'icon') {
+      const html = `<div class="icongrid">${GLYPHS.map(([id, p]) =>
+        `<button data-icon="${id}" class="${id === this.icon ? 'on' : ''}" aria-label="${id}">${p ? svg(p, 24) : 'None'}</button>`).join('')}</div>`;
+      Pop.open(this.key('icon'), b, html, { close: closeCb, bind: c => c.addEventListener('click', ev => {
+        const x = ev.target.closest('[data-icon]'); if (!x) return;
+        this.icon = x.dataset.icon;
+        c.querySelectorAll('[data-icon]').forEach(y => y.classList.toggle('on', y === x));
+        this.render(false);
+      }) });
+    } else if (act === 'title') {
+      const html = `<div class="popfield field"><label>Event</label><input class="input" maxlength="40" placeholder="Final Exam" /></div>`;
+      Pop.open(this.key('title'), b, html, { close: closeCb, bind: c => {
+        const input = c.querySelector('input');
+        input.value = this.title;
+        input.addEventListener('input', () => { this.title = input.value; this.render(false); });
+        input.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === 'Escape') Pop.close(); });
+        requestAnimationFrame(() => { input.focus(); input.select(); });
+      } });
+    } else if (act === 'date') {
+      openCalendar(this.key('date'), b, this.target, 'bottom', d => { this.target = d; this.render(); }, closeCb);
+    } else if (act === 'color') {
+      const html = `<div class="colorgrid">${COLORS.map(c =>
+        `<button data-color="${c.id}" class="${c.id === this.color ? 'on' : ''}" aria-label="${c.id}"><span class="dot" style="background:${c.bg}"></span></button>`).join('')}</div>`;
+      Pop.open(this.key('color'), b, html, { close: closeCb, bind: c => c.addEventListener('click', ev => {
+        const x = ev.target.closest('[data-color]'); if (!x) return;
+        this.color = x.dataset.color;
+        c.querySelectorAll('[data-color]').forEach(y => y.classList.toggle('on', y === x));
+        this.render(false);
+      }) });
+    }
+    this.renderMenu();
+  }
+
+  onDown(e) {
+    e.stopPropagation();
+    if (e.button > 0) return;
+    const handle = e.target.closest('.handle');
+    const rot = e.target.closest('.rot button');
+    if (!this.isSelected) select(this);
+    else Pop.close();
+    const start = { x: e.clientX, y: e.clientY, sx: this.x, sy: this.y, s: this.s, r: this.r };
+    const cx = this.x, cy = this.y;
+    const d0 = Math.hypot(e.clientX - cx, e.clientY - cy) || 1;
+    const a0 = Math.atan2(e.clientY - cy, e.clientX - cx);
+    const mode = handle ? 'scale' : rot ? 'rotate' : 'move';
+    if (mode === 'move') this.el.classList.add('dragging');
+    const move = ev => {
+      if (mode === 'move') {
+        this.x = start.sx + ev.clientX - start.x;
+        this.y = start.sy + ev.clientY - start.y;
+      } else if (mode === 'scale') {
+        this.s = Math.max(.4, Math.min(2.5, start.s * Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0));
+      } else {
+        let r = start.r + (Math.atan2(ev.clientY - cy, ev.clientX - cx) - a0) * 180 / Math.PI;
+        r = ((r + 540) % 360) - 180;
+        for (const snap of [-180, -90, 0, 90, 180]) if (Math.abs(r - snap) < 4) r = snap;
+        this.r = r;
+      }
+      this.layout();
+    };
+    const up = () => {
+      this.el.classList.remove('dragging');
+      removeEventListener('pointermove', move);
+      removeEventListener('pointerup', up);
+      removeEventListener('pointercancel', up);
+    };
+    addEventListener('pointermove', move);
+    addEventListener('pointerup', up);
+    addEventListener('pointercancel', up);
+  }
+
+  duplicate() {
+    const { title, target, icon, color, s, r } = this;
+    const copy = new Sticker({ title, target, icon, color, s, r, x: this.x + 32, y: this.y + 120 });
+    select(copy);
+  }
+  destroy() {
+    if (selected === this) select(null);
+    this.el.remove(); this.menu.remove();
+    items.splice(items.indexOf(this), 1);
+  }
+}
+Sticker.z = 1;
+let uid = 0;
+Object.defineProperty(Sticker.prototype, 'id', { get() { return this._id ??= 's' + ++uid; } });
+
+/* ---------- demo chrome ---------- */
+function setOffset(o) {
+  offset = o;
+  document.getElementById('today').textContent = fmtLong(today());
+  for (const w of items) w.render(true);
+}
+document.querySelectorAll('[data-shift]').forEach(b => b.addEventListener('click', () => setOffset(offset + +b.dataset.shift)));
+document.querySelectorAll('[data-jump]').forEach(b => b.addEventListener('click', () => {
+  const ref = (selected || items[0])?.target ?? DEFAULT_TARGET;
+  setOffset(ref - +b.dataset.jump - realToday);
+}));
+document.getElementById('realToday').addEventListener('click', () => setOffset(0));
+document.getElementById('theme').addEventListener('click', e => {
+  const dark = document.body.classList.toggle('dark');
+  e.currentTarget.textContent = dark ? '浅色' : '深色';
+  parent !== window && parent.postMessage({ theme: dark ? 'dark' : 'light' }, '*');
+});
+document.getElementById('addSticker').addEventListener('click', () => {
+  select(new Sticker({ x: innerWidth / 2 + 40 + Math.random() * 80, y: innerHeight / 2 + 140, s: .7 }));
+});
+addEventListener('resize', () => items.forEach(w => w.placeMenu()));
+addEventListener('keydown', e => {
+  if (e.target.closest('input')) return;
+  if ((e.key === 'Backspace' || e.key === 'Delete') && selected) selected.destroy();
+  if (e.key === 'Escape') { Pop.close(); select(null); }
+});
+
+/* ---------- initial scene ---------- */
+document.fonts.ready.then(() => items.forEach(w => w.layout()));
+setOffset(0);
+const cx = innerWidth / 2, cy = innerHeight / 2 - 20;
+new Sticker({ x: cx, y: cy });
+</script>
+</body>
+</html>

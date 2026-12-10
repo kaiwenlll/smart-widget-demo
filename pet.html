@@ -1,0 +1,1373 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>Smart Widget · Pet</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+  /* Peru tokens, same as countdown.html */
+  :root {
+    --paper: #f4f4f5;
+    --dot: #d4d4d8;
+    --border-default: #d4d4d8;
+    --raised: #ffffff;
+    --label-1: #27272a;
+    --label-2: #52525c;
+    --label-3: #71717b;
+    --fill-3: rgba(24, 24, 27, .1);
+    --danger: #e7000b;
+    --select: #3b82f6;
+    --menu-shadow: 0 2px 8px rgba(16, 24, 40, .12), 0 0 0 .5px rgba(16, 24, 40, .08);
+    --pop-shadow: 0 12px 32px rgba(16, 24, 40, .16), 0 0 0 .5px rgba(16, 24, 40, .08);
+  }
+  body.dark {
+    --paper: #18181b;
+    --dot: #3f3f46;
+    --border-default: #52525c;
+    --raised: #27272a;
+    --label-1: #f4f4f5;
+    --label-2: #9f9fa9;
+    --label-3: #9f9fa9;
+    --fill-3: rgba(255, 255, 255, .12);
+    --danger: #ff6467;
+    --menu-shadow: 0 2px 8px rgba(0, 0, 0, .4), 0 0 0 .5px rgba(255, 255, 255, .08);
+    --pop-shadow: 0 12px 32px rgba(0, 0, 0, .5), 0 0 0 .5px rgba(255, 255, 255, .08);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: Geist, -apple-system, "SF Pro Text", "PingFang SC", sans-serif; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; margin: 0; cursor: pointer; }
+  button:disabled { cursor: default; opacity: .35; }
+  svg { display: block; }
+  .ico { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+  #paper {
+    position: fixed; inset: 0;
+    background-color: var(--paper);
+    background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
+    background-size: 20px 20px;
+    user-select: none; -webkit-user-select: none; touch-action: none;
+    transition: background-color .3s;
+  }
+
+  /* ---------- object menu ---------- */
+  .menu {
+    position: absolute; display: none; align-items: center; gap: 4px; padding: 4px; height: 44px;
+    background: var(--raised); border: .5px solid var(--border-default); border-radius: 999px;
+    box-shadow: var(--menu-shadow); white-space: nowrap; z-index: 20;
+  }
+  .menu.open { display: flex; }
+  .menu.away { visibility: hidden; }
+  .menu .item {
+    height: 36px; min-width: 36px; padding: 0 8px; border-radius: 999px;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    font-size: 13px; font-weight: 500; color: var(--label-1);
+  }
+  .menu .item:hover, .menu .item.on { background: var(--fill-3); }
+  .menu .item.icon { padding: 0; width: 36px; }
+  .menu .item.danger { color: var(--danger); }
+  .menu .item .muted { color: var(--label-3); }
+  .menu .sep { width: 1px; height: 20px; background: var(--border-default); }
+  .menu .th { width: 26px; height: 26px; }
+
+  /* ---------- popover ---------- */
+  #pop {
+    position: absolute; z-index: 30; display: none;
+    background: var(--raised); border-radius: 26px; box-shadow: var(--pop-shadow);
+    color: var(--label-1);
+  }
+  #pop.open { display: block; }
+  #pop .arrow { position: absolute; width: 28px; height: 13px; overflow: hidden; left: 0; }
+  #pop .arrow::before {
+    content: ""; position: absolute; left: 5px; width: 18px; height: 18px; border-radius: 3px;
+    background: var(--raised); transform: rotate(45deg);
+  }
+  #pop[data-side="bottom"] .arrow { top: 100%; }
+  #pop[data-side="bottom"] .arrow::before { top: -10px; box-shadow: 1px 1px 0 .5px rgba(16,24,40,.06); }
+  #pop[data-side="top"] .arrow { bottom: 100%; }
+  #pop[data-side="top"] .arrow::before { top: 4px; }
+
+  .pophead { padding: 14px 20px 0; display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .pophead b { font-size: 13px; font-weight: 600; }
+  .pophead span { font-size: 12px; color: var(--label-3); }
+  .pickgrid { padding: 10px 12px 12px; display: grid; grid-template-columns: repeat(6, 52px); gap: 4px; }
+  .pickgrid.pets { grid-template-columns: repeat(4, 64px); }
+  .pickgrid button { width: 52px; height: 52px; border-radius: 14px; display: grid; place-items: center; color: var(--label-3); }
+  .pickgrid.pets button { width: 64px; height: 64px; border-radius: 16px; }
+  .pickgrid button:hover { background: var(--fill-3); }
+  .pickgrid button.on { background: var(--fill-3); box-shadow: inset 0 0 0 1.5px var(--label-1); }
+  .pickgrid .th { width: 34px; height: 34px; }
+  .pickgrid.pets .th { width: 46px; height: 46px; }
+  .th svg { width: 100%; height: 100%; overflow: visible; }
+
+  /* ---------- pet ---------- */
+  .pet { position: absolute; left: 0; top: 0; touch-action: none; cursor: grab; z-index: 5; }
+  .pet.dragging { cursor: grabbing; }
+  .pet .lift, .pet .squash, .pet .roll, .pet .flip, .pet .pose, .pet .anim, .pet .art { position: absolute; inset: 0; }
+  .pet .squash, .pet .pose, .pet .anim { transform-origin: 50% 82%; }
+  .pet .ovl { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+  .art > svg.body { position: relative; width: 100%; height: 100%; overflow: visible; }
+  .art [data-part], .art [data-tw] { transform-box: fill-box; }
+  .acc { position: absolute; pointer-events: none; }
+  .acc > svg { width: 100%; height: 100%; overflow: visible; }
+  .acc .sway { transform-box: fill-box; transform-origin: 50% 100%; }
+  .pet .ground { position: absolute; border-radius: 50%; background: rgba(24, 24, 27, .22); opacity: 0; pointer-events: none; }
+  .pet .cardsel { position: absolute; inset: -8px; border: 1.5px solid var(--select); border-radius: 4px; pointer-events: none; display: none; }
+  .pet.selected .cardsel { display: block; }
+  body.dark .pet[data-kind="ghost"] .art { filter: drop-shadow(0 0 6px rgba(199, 210, 254, .55)) drop-shadow(0 0 18px rgba(165, 180, 252, .35)); }
+  .fx { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 15; will-change: transform, opacity; }
+
+  /* ---------- demo chrome ---------- */
+  #hint { position: fixed; left: 20px; top: 20px; font-size: 13px; line-height: 20px; color: var(--label-2); pointer-events: none; z-index: 10; }
+  .bar {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    display: flex; gap: 6px; align-items: center; padding: 6px;
+    background: var(--raised); border-radius: 999px; box-shadow: var(--menu-shadow);
+    font-size: 13px; color: var(--label-1); z-index: 10; white-space: nowrap;
+  }
+  #hud { bottom: 24px; }
+  .bar button { height: 32px; padding: 0 12px; border-radius: 999px; }
+  .bar button:not(:disabled):hover, .bar button.on { background: var(--fill-3); }
+  .bar .sep { width: 1px; height: 20px; background: var(--border-default); }
+  .bar .cap { padding: 0 6px 0 10px; color: var(--label-3); }
+
+  #matrix { position: fixed; inset: 0; overflow: auto; padding: 24px; display: grid; grid-template-columns: 56px repeat(17, 96px); gap: 8px; align-content: start; }
+  #matrix .cell { width: 96px; height: 96px; position: relative; }
+  #matrix .cell .art { position: absolute; left: 8px; top: 8px; width: 80px; height: 80px; }
+  #matrix .lab { font-size: 11px; color: var(--label-3); display: grid; place-items: center; }
+
+  /* ---------- review panel: every action in the spec, one button each ---------- */
+  :root { --panel: 340px; }
+  #panel {
+    position: fixed; top: 0; right: 0; bottom: 0; width: var(--panel); z-index: 40;
+    background: var(--raised); border-left: .5px solid var(--border-default);
+    display: flex; flex-direction: column; color: var(--label-1); font-size: 12px;
+  }
+  #panel .ph { padding: 14px 16px 10px; border-bottom: .5px solid var(--border-default); display: grid; gap: 10px; }
+  #panel .pets { display: grid; grid-template-columns: repeat(8, 1fr); gap: 2px; }
+  #panel .pets button { aspect-ratio: 1; border-radius: 10px; display: grid; place-items: center; }
+  #panel .pets button:hover { background: var(--fill-3); }
+  #panel .pets button.on { background: var(--fill-3); box-shadow: inset 0 0 0 1.5px var(--label-1); }
+  #panel .pets .th { width: 28px; height: 28px; }
+  #panel .row { display: flex; gap: 6px; flex-wrap: wrap; }
+  #panel .tog { height: 26px; padding: 0 10px; border-radius: 999px; background: var(--fill-3); color: var(--label-2); font-weight: 500; }
+  #panel .tog.on { background: var(--label-1); color: var(--raised); }
+  #panel .now { min-height: 52px; padding: 8px 10px; border-radius: 10px; background: var(--paper); line-height: 17px; }
+  #panel .now b { font-weight: 600; }
+  #panel .now span { color: var(--label-3); }
+  #panel .list { overflow: auto; padding: 4px 16px 24px; flex: 1; }
+  #panel h3 { margin: 16px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; color: var(--label-3); display: flex; align-items: center; gap: 6px; }
+  #panel h3 .k { font-weight: 500; letter-spacing: 0; padding: 1px 6px; border-radius: 6px; }
+  #panel h2 { margin: 18px 0 0; font-size: 13px; font-weight: 600; }
+  #panel h2 + p { margin: 2px 0 0; color: var(--label-3); line-height: 16px; }
+  .k.finger { background: #ffedd5; color: #c2410c; } .k.pencil { background: #dbeafe; color: #1d4ed8; }
+  .k.auto { background: #f4f4f5; color: #52525c; } .k.self { background: #dcfce7; color: #15803d; }
+  #panel .acts { display: flex; flex-wrap: wrap; gap: 4px; }
+  #panel .act { height: 28px; padding: 0 10px; border-radius: 8px; border: .5px solid var(--border-default); background: var(--raised); display: flex; align-items: center; gap: 5px; }
+  #panel .act:hover { background: var(--fill-3); }
+  #panel .act.playing { box-shadow: inset 0 0 0 1.5px var(--select); }
+  #panel .act i { font-style: normal; font-size: 10px; font-weight: 600; color: var(--label-3); }
+  #panel .act i.c-连点, #panel .act i.c-摸久了 { color: #c2410c; } #panel .act i.c-彩蛋 { color: #a16207; }
+  #panel .act i.c-夜里 { color: #4f46e5; } #panel .act i.c-叫醒 { color: #be185d; } #panel .act i.c-情境 { color: #0e7490; }
+  body:has(#panel) #hud { left: calc((100% - var(--panel)) / 2); }
+  #inklayer, #inktop { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 4; overflow: visible; }
+  #inktop { z-index: 14; }
+  .pen { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 16; }
+  .flipsweep { position: fixed; top: 0; bottom: 0; width: 60%; pointer-events: none; z-index: 18;
+    background: linear-gradient(90deg, transparent, rgba(24,24,27,.06) 40%, rgba(255,255,255,.7) 50%, rgba(24,24,27,.1) 56%, transparent); }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="stickerShadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="1" stdDeviation="1" flood-color="#18181b" flood-opacity=".18" />
+    </filter>
+    <!-- crayon: wobbly edges plus paper-grain gaps in the colour -->
+    <filter id="crayon" x="-20%" y="-20%" width="140%" height="140%">
+      <feTurbulence type="fractalNoise" baseFrequency=".55" numOctaves="2" seed="4" result="wob" />
+      <feDisplacementMap in="SourceGraphic" in2="wob" scale="1.1" xChannelSelector="R" yChannelSelector="G" result="rough" />
+      <feTurbulence type="fractalNoise" baseFrequency="1.6" numOctaves="1" seed="11" result="grain" />
+      <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -1.9 0 0 0 1.8" result="mask" />
+      <feComposite in="rough" in2="mask" operator="in" />
+    </filter>
+  </defs>
+</svg>
+<div id="paper"><svg id="inklayer"></svg><svg id="inktop"></svg></div>
+<div id="pop"><div class="arrow"></div><div class="content"></div></div>
+
+<div id="hint">
+  手指：点一下 · 按住摸摸 · 拖动 · 甩出去 —— 每次从反应池里随机挑<br>
+  右侧面板：逐个检查交互表里的每个动作（Pencil 用模拟笔演示）<br>
+  放着不管，它会自己活动；约 1 分钟犯困，3 分钟睡着
+</div>
+
+<div id="hud" class="bar">
+  <button id="add">+ 宠物</button>
+  <span class="sep"></span>
+  <span class="cap">尺寸</span>
+  <button data-zoom="1">1×</button>
+  <button data-zoom="2" class="on">2×</button>
+  <span class="sep"></span>
+  <button id="theme">深色</button>
+</div>
+
+<script src="pet-assets.js"></script>
+<script src="pet-spec.js"></script>
+<script>
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const paper = document.getElementById('paper');
+const INK = '#27272a';
+let ZOOM = 2;
+const stageW = () => innerWidth - (document.getElementById('panel')?.offsetWidth || 0);
+
+const svg = (inner, s = 20) => `<svg class="ico" width="${s}" height="${s}" viewBox="0 0 24 24">${inner}</svg>`;
+const UI = {
+  chevron: svg('<path d="M6 9l6 6 6-6"/>', 16),
+  trash: svg('<path d="M9 3h6M3 6h18m-2 0-.7 10.5c-.1 1.6-.2 2.4-.5 3a3 3 0 0 1-1.3 1.2c-.6.3-1.4.3-3 .3h-3c-1.6 0-2.4 0-3-.3a3 3 0 0 1-1.3-1.2c-.3-.6-.4-1.4-.5-3L5 6m5 4.5v5m4-5v5"/>', 20),
+  hat: svg('<path d="M3.5 17.5h17M6.5 17.5c0-6.2 2.3-10.5 5.5-10.5s5.5 4.3 5.5 10.5"/><path d="M8.2 13.5h7.6"/>', 20),
+  none: svg('<circle cx="12" cy="12" r="8.5"/><path d="M6 18 18 6"/>', 24),
+};
+
+/* ---------- assets ---------- */
+// every inline copy needs its own ids (filters, masks); data-part keeps the Figma layer name
+let uid = 0;
+function inst(src) {
+  const p = 'u' + (++uid) + '-';
+  const fix = id => p + id.replace(/\s+/g, '_');
+  return src
+    .replace(/ id="([^"]+)"/g, (m, id) => ` id="${fix(id)}" data-part="${id.replace(/_\d+$/, '')}"`)
+    .replace(/url\(#([^)]+)\)/g, (m, id) => `url(#${fix(id)})`)
+    .replace(/href="#([^"]+)"/g, (m, id) => `href="#${fix(id)}"`);
+}
+const thumb = src => `<span class="th">${inst(src)}</span>`;
+// thumbnails crop the 80×80 frame down to the art so small accessories stay legible
+function fitThumbs(root) {
+  root.querySelectorAll('.th svg').forEach(s => {
+    const b = s.querySelector('g').getBBox();
+    const side = Math.max(b.width, b.height) * 1.16;
+    s.setAttribute('viewBox', `${b.x + b.width / 2 - side / 2} ${b.y + b.height / 2 - side / 2} ${side} ${side}`);
+  });
+}
+
+/* anchors in the 80×80 pet frame, each [x, y, width, rotation, behind]
+   crown: where hats sit · note: a flat spot to stick paper · pen: pencil centre, tip angle (0 = right, -90 = up)
+   bow: where a bow is tied · brow: forehead (eye mask pushed up) · eyes · neck · base: [centre x, ground y, body width]
+   phones: [head centre x, head top y, cup centre y, cup-to-cup span] */
+const PET = {
+  apple:  { svg: '苹果',   move: 'roll',
+            spring: [['Leaf', ['0% 100%'], [1]]],
+            at: { crown: [39, 21, 44, 0], note: [56, 31, 15, 14], pen: [27, 27, 30, -120], bow: [33.5, 19.5, 17, -12], phones: [39.2, 18, 49, 47.7],
+                  brow: [40.4, 35, 38, 0], eyes: [40.4, 45.5, 30, 0], neck: [39.5, 59, 50, 0], base: [39.4, 66, 57] } },
+  duck:   { svg: '小鸭',   move: 'swim', facing: 1,
+            spring: [['Detail', ['15% 50%'], [1]]],
+            at: { crown: [50, 17, 30, 6], note: [58, 47, 14, 8], pen: [44, 16, 26, -130], bow: [44, 17.5, 16, -18], phones: [47.5, 14.5, 35, 30],
+                  brow: [51, 21.5, 26, 4], eyes: [51, 28, 24, 0], neck: [46, 44, 34, 0], base: [41.6, 71, 60] } },
+  rock:   { svg: '石头',   move: 'still',
+            spring: [['Leaf', ['100% 100%', '0% 100%'], [1, -1]]],
+            at: { crown: [32, 28, 34, -12], note: [57, 51, 14, 10], pen: [50, 28, 30, -50], bow: [47.6, 25, 13, 0], phones: [40, 26.5, 48, 51.9],
+                  brow: [40, 40, 40, 0], eyes: [40.5, 49, 30, 0], neck: [40, 62, 58, 0], base: [40, 70.5, 58] } },
+  cat:    { svg: '布偶猫', move: 'walk',
+            spring: [['Whisker', ['100% 50%', '100% 50%', '0% 50%', '0% 50%'], [.25, .25, -.25, -.25]]],
+            at: { crown: [40, 22.5, 36, 0], note: [40, 30, 13, 8], pen: [60, 25, 30, -58], bow: [20, 25, 18, -22], phones: [40, 24.5, 50, 50.8],
+                  brow: [40, 32, 40, 0], eyes: [40, 43, 46, 0], neck: [40, 64, 46, 0], base: [40, 65.5, 58] } },
+  dog:    { svg: '比格犬', move: 'sniff',
+            spring: [['Ear', ['50% 6%', '50% 6%'], [1, -1]]],
+            at: { crown: [38.3, 20, 34, 0], note: [38.3, 27, 12, -8], pen: [56, 23, 28, -52], bow: [16, 27, 18, -20], phones: [39, 19, 38, 40],
+                  brow: [38.5, 29, 34, 0], eyes: [40, 39, 30, 0], neck: [38.3, 57, 38, 0], base: [39.8, 59, 62] } },
+  bird:   { svg: '小胖鸟', move: 'hop', facing: 1, noBlink: 1,
+            spring: [['Wing', ['50% 10%'], [-.8]]],
+            at: { crown: [52, 23, 28, 8], note: [27, 44, 13, -12], pen: [60, 19, 24, -40], bow: [9, 51, 15, -15], phones: [41.5, 21, 52, 46],
+                  brow: [55, 31, 22, 6], eyes: [56, 39.4, 22, 0], neck: [50, 56, 34, 0], base: [41, 70, 55] } },
+  ghost:  { svg: '小幽灵', move: 'float',
+            spring: [['Arm', ['100% 30%', '0% 30%'], [1, -1]]],
+            at: { crown: [38, 25, 30, -8], note: [52, 32, 12, 10], pen: [68, 48, 28, -70], bow: [44, 10, 15, 18], phones: [39.9, 21, 44, 41.2],
+                  brow: [40, 35, 32, 0], eyes: [40, 43.5, 30, 0], neck: [40, 63.5, 42, 0], base: [40, 68, 48] } },
+  puffer: { svg: '河豚',   move: 'drift', facing: 1,
+            spring: [['Tail', ['100% 50%'], [1]]],
+            at: { crown: [41, 22, 32, 0], note: [30, 31, 12, -12], pen: [50, 20, 24, -45], bow: [7, 46, 15, -10], phones: [42.5, 19, 40, 43],
+                  brow: [52, 28, 28, -8], eyes: [53, 36, 28, -9], neck: [42, 58, 54, 0], base: [40, 71, 54] } },
+};
+const KINDS = Object.keys(PET);
+
+/* placement comes from the Figma accessory matrix (ACC_PLACE)
+   enter: how it lands on the pet; fx: what happens around it once it's on */
+const ACC = {
+  '回形针':   { enter: 'slap',  fx: 'clip' },
+  '铅笔':     { enter: 'spin',  fx: 'scribble' },
+  '耳机':     { enter: 'drop',  fx: 'music' },
+  '棒球帽':   { enter: 'flip',  fx: 'swish' },
+  '围巾':     { enter: 'wrap',  fx: 'snow' },
+  '煎蛋':     { enter: 'drop',  fx: 'sizzle' },
+  '嘻哈墨镜': { enter: 'slide', fx: 'cool' },
+  '蝴蝶结':   { enter: 'pop',   fx: 'hearts' },
+  '派对尖帽': { enter: 'drop',  fx: 'party' },
+  '灯泡':     { enter: 'pop',   fx: 'light' },
+  '睡眠眼罩': { enter: 'slide', fx: 'sleep' },
+  '小乌云':   { enter: 'drop',  fx: 'rain' },
+  '彩虹':     { enter: 'grow',  fx: 'rainbow' },
+  '圣诞帽':   { enter: 'drop',  fx: 'jingle' },
+  '汗滴':     { enter: 'pop',   fx: 'sweat' },
+  '气恼':     { enter: 'pop',   fx: 'anger' },
+};
+const ACCS = Object.keys(ACC);
+
+/* ---------- static art: pet svg + face overlay + one accessory ---------- */
+function buildArt(art, kind) {
+  art.innerHTML = inst(PET_SVG[PET[kind].svg]);
+  const s = art.querySelector('svg');
+  s.classList.add('body');
+  s.removeAttribute('width'); s.removeAttribute('height');
+  s.insertAdjacentHTML('beforeend',
+    `<g class="deco"></g><g class="ov" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></g>`);
+  const twins = underlay(s);
+  const parts = n => [...s.querySelectorAll(`[data-part="${n}"]`)];
+  const eyes = parts('Eye');
+  const box = el => { const b = el.getBBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width, h: b.height }; };
+  return { svg: s, parts, eyes, twins, eyeC: eyes.map(box).sort((a, b) => a.x - b.x), mouths: [...parts('Mouth'), ...parts('Tooth')], box,
+           root: s.querySelector('g'), ov: s.querySelector('.ov'), deco: s.querySelector('.deco') };
+}
+
+// Figma's sticker edge is one white silhouette of the whole pet, so a moving ear or leaf
+// uncovers it. Swap it for a white copy of each part that follows that part's transform.
+function underlay(s) {
+  const root = s.querySelector('g'), edge = root?.querySelector(':scope > [data-part="Sticker edge"]');
+  if (!edge) return [];
+  const f = s.querySelector(edge.getAttribute('filter')?.match(/#([^)]+)/)?.[0] || 'x');
+  if (f) Object.entries({ x: -20, y: -20, width: 120, height: 120 }).forEach(([k, v]) => f.setAttribute(k, v));
+  const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+  g.setAttribute('class', 'under');
+  if (edge.getAttribute('filter')) g.setAttribute('filter', edge.getAttribute('filter'));
+  const pairs = [];
+  for (const el of [...root.children]) {
+    if (el === edge || el.tagName === 'defs') continue;
+    const tw = el.cloneNode(true);
+    const all = [tw, ...tw.querySelectorAll('*')];
+    all.forEach(n => {
+      n.removeAttribute('id');
+      if (n.getAttribute('fill') !== 'none') n.setAttribute('fill', 'white');
+      if (n.hasAttribute('stroke')) n.setAttribute('stroke', 'white');
+      if (n.hasAttribute('data-part')) { n.removeAttribute('data-part'); n.setAttribute('data-tw', ''); }
+    });
+    const src = [el, ...el.querySelectorAll('*')];
+    src.forEach((n, i) => n.hasAttribute('data-part') && pairs.push([n, all[i]]));
+    g.appendChild(tw);
+  }
+  edge.style.display = 'none';
+  edge.after(g);
+  return pairs;
+}
+const TW_PROPS = ['transform', 'rotate', 'scale', 'translate', 'opacity'];
+function syncTwins(pairs) {
+  for (const [el, tw] of pairs) {
+    tw.style.cssText = el.style.cssText;
+    if (el.getAnimations().length) { const cs = getComputedStyle(el); for (const k of TW_PROPS) tw.style[k] = cs[k]; }
+  }
+}
+
+// layers behind the pet go in a second wrapper under the art; both share one box so enter/exit animate together
+function mountAcc(art, kind, name) {
+  art.querySelectorAll('.acc').forEach(e => e.remove());
+  if (!name) return null;
+  const P = ACC_PLACE[name][PET[kind].svg], [bx, by, bw, bh] = P.box;
+  const body = src => inst(src).replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '');
+  const layer = l => l.svg
+    ? `<svg x="-80" y="-80" width="240" height="240" viewBox="0 0 240 240" fill="none" overflow="visible">${body(l.svg)}</svg>`
+    : `<g transform="matrix(${l.m.join(' ')})"><svg width="${l.w}" height="${l.h}" viewBox="0 0 80 80" fill="none" overflow="visible"><g class="sway">${body(ACC_SVG[name])}</g></svg></g>`;
+  const pct = v => v / 80 * 100 + '%';
+  const make = z => {
+    const ls = P.layers.filter(l => l.z === z);
+    if (!ls.length) return null;
+    const wrap = document.createElement('div');
+    wrap.className = 'acc';
+    wrap.innerHTML = `<svg class="a" viewBox="${bx} ${by} ${bw} ${bh}">${ls.map(layer).join('')}</svg>`;
+    Object.assign(wrap.style, { left: pct(bx), top: pct(by), width: pct(bw), height: pct(bh) });
+    wrap.box = { x: bx, y: by, w: bw, h: bh };
+    return wrap;
+  };
+  const back = make('back'), front = make('front');
+  if (back) art.prepend(back);
+  if (front) art.append(front);
+  if (back && front) {
+    const animate = front.animate.bind(front), remove = front.remove.bind(front);
+    front.animate = (k, o) => { back.animate(k, o); return animate(k, o); };
+    front.remove = () => { back.remove(); remove(); };
+  }
+  return front || back;
+}
+
+/* ---------- fx stickers ---------- */
+function fx(markup, x, y, anim) {
+  const d = document.createElement('div');
+  d.className = 'fx';
+  d.innerHTML = markup;
+  paper.appendChild(d);
+  const t0 = performance.now();
+  const step = now => {
+    const t = (now - t0) / anim.dur;
+    if (t >= 1) { d.remove(); return; }
+    const p = anim.fn(t);
+    d.style.transform = `translate(${x + p.x}px, ${y + p.y}px) rotate(${p.r || 0}deg) scale(${p.s ?? 1})`;
+    d.style.opacity = p.o ?? 1;
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+const ease = t => 1 - Math.pow(1 - t, 3);
+const inOut = t => t < .5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+const pop = t => t < .18 ? (t / .18) * 1.15 : t < .3 ? 1.15 - (t - .18) / .12 * .15 : 1;
+const fade = (t, from = .7) => t > from ? 1 - (t - from) / (1 - from) : 1;
+const rand = (a, b) => a + Math.random() * (b - a);
+
+const sticker = (inner, w, h) =>
+  `<svg width="${w * ZOOM}" height="${h * ZOOM}" viewBox="0 0 ${w} ${h}" style="overflow:visible"><g filter="url(#stickerShadow)">${inner}</g></svg>`;
+const twice = (d, fill, sw = 1.6, extra = '') =>
+  `<path d="${d}" fill="${fill}" stroke="#fff" stroke-width="${sw + 3.4}" stroke-linejoin="round" stroke-linecap="round" ${extra}/>` +
+  `<path d="${d}" fill="${fill}" stroke="${INK}" stroke-width="${sw}" stroke-linejoin="round" stroke-linecap="round" ${extra}/>`;
+const glyph = (ch, size = 13, col = INK) =>
+  `<text x="8" y="${size}" font-size="${size}" font-weight="700" text-anchor="middle" fill="${col}" stroke="#fff" stroke-width="4" paint-order="stroke" stroke-linejoin="round" font-family="Geist, -apple-system, sans-serif">${ch}</text>`;
+const HEART_D = 'M10 17C2 11 1 6 4 3.5 6.5 1.5 9 3 10 5 11 3 13.5 1.5 16 3.5 19 6 18 11 10 17Z';
+const FX = {
+  heart: c => sticker(twice(HEART_D, c), 20, 20),
+  crumb: c => sticker(`<path d="M2 4 6 1 9 5 5 8Z" fill="${c}" stroke="${INK}" stroke-width="1.2" stroke-linejoin="round"/>`, 11, 10),
+  get spark() { return FX.sparkC('#fcd34d'); },
+  sparkC: c => sticker(twice('M8 0C8.6 5 11 7.4 16 8 11 8.6 8.6 11 8 16 7.4 11 5 8.6 0 8 5 7.4 7.4 5 8 0Z', c, 1.4), 16, 16),
+  get glint() { return sticker(twice('M6 0C6.4 3.6 8.4 5.6 12 6 8.4 6.4 6.4 8.4 6 12 5.6 8.4 3.6 6.4 0 6 3.6 5.6 5.6 3.6 6 0Z', '#fff', 1.2), 12, 12); },
+  z: s => sticker(glyph('z', s), 16, 16),
+  get note() { return sticker(glyph('♪', 15), 16, 18); },
+  get note2() { return sticker(glyph('♫', 15), 16, 18); },
+  get ripple() { return sticker(twice('M2 6Q10 1 18 6', 'none', 1.5), 20, 8); },
+  dropC: c => sticker(twice('M5 1C7 4 8.5 6 8.5 7.6A3.5 3.5 0 0 1 1.5 7.6C1.5 6 3 4 5 1Z', c, 1.3), 10, 12),
+  get drop() { return FX.dropC('#7dd3fc'); },
+  get bubble() { return sticker(twice('M5 1.5A3.5 3.5 0 1 1 4.99 1.5Z', '#e0f2fe', 1.3), 10, 10); },
+  get line() { return sticker(twice('M2 2 9 7', 'none', 1.8), 11, 9); },
+  get purr() { return sticker(twice('M3 2Q9 8 3 14', 'none', 1.6), 10, 16); },
+  get leaf() { return sticker(twice('M1 8C3 3 8 1 13 2 11 7 6 10 1 8Z', '#9ccc4f', 1.3) + `<path d="M2.5 7.5 9 4" stroke="${INK}" stroke-width="1" stroke-linecap="round"/>`, 14, 11); },
+  get dust() { return sticker(twice('M3.5 10A3 3 0 0 1 4.5 4.5 4.2 4.2 0 0 1 12 4 3 3 0 0 1 13 10Z', '#e4e4e7', 1.3), 16, 12); },
+  get paw() {
+    const toes = '<circle cx="3.8" cy="6" r="1.8"/><circle cx="8" cy="3.8" r="1.9"/><circle cx="12.2" cy="6" r="1.8"/>';
+    const pad = '<path d="M8 8.2C10.8 8.2 12.6 10.6 12 12.4 11.4 14 9.6 13.4 8 13.4 6.4 13.4 4.6 14 4 12.4 3.4 10.6 5.2 8.2 8 8.2Z"/>';
+    return sticker(`<g fill="#fff" stroke="#fff" stroke-width="3">${toes}${pad}</g><g fill="#8a5a3b">${toes}${pad}</g>`, 16, 15);
+  },
+  get feather() { return sticker(twice('M2 15C3 8 8 2.5 14.5 1.5 14 7.5 9 13 2 15Z', '#8fb0f2', 1.2) + `<path d="M2.5 14.5 10 6.5" stroke="${INK}" stroke-width="1" stroke-linecap="round"/>`, 16, 16); },
+  get wisp() { return sticker(twice('M2 13C1 7 9 5 10.5 9.5 11.5 12.5 7.5 13.5 6.5 11', 'none', 1.8), 13, 15).replace(/stroke="#27272a"/g, 'stroke="#a5b4fc"'); },
+  get snow() { return sticker(twice('M6 1.5V10.5M2.1 3.75 9.9 8.25M2.1 8.25 9.9 3.75', 'none', 1.3), 12, 12).replace(/stroke="#27272a"/g, 'stroke="#7dd3fc"'); },
+  confetti: c => sticker(`<rect x="1" y="1" width="7" height="3.4" rx="1.2" fill="${c}" stroke="#fff" stroke-width="1"/>`, 9, 5.4),
+  get oil() { return sticker(twice('M4 1.2A2.8 2.8 0 1 1 3.99 1.2Z', '#fde68a', 1.1), 8, 8); },
+  get squiggle() { return sticker(twice('M1.5 6Q4 1.5 6.5 6T11.5 6', 'none', 1.5), 13, 9); },
+};
+const CONFETTI = ['#ff637e', '#ffd230', '#0d8bf2', '#00c950', '#8e51ff', '#fb923c'];
+const RAINBOW = ['#fda4af', '#fdba74', '#fde68a', '#86efac', '#93c5fd', '#c4b5fd'];
+/* speech bubbles hold hand-drawn symbols only, never words; each symbol is drawn in a 20×20 box.
+   Coloured crayon marks, no ink or white outline, so they read as doodles rather than stickers. */
+const ink = (d, w = 1.7, col = INK) => `<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const crayon = (d, fill, col, w = 1.5) => `<path d="${d}" fill="${fill}" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+const BONE_D = 'M4.6 3.2A2.3 2.3 0 1 1 7.4 1.6Q10 2.6 12.6 1.6A2.3 2.3 0 1 1 15.4 3.2 2.3 2.3 0 1 1 15.4 6.8 2.3 2.3 0 1 1 12.6 8.4Q10 7.4 7.4 8.4A2.3 2.3 0 1 1 4.6 6.8 2.3 2.3 0 1 1 4.6 3.2Z';
+const SYM = {
+  heart: crayon(HEART_D, '#ffb3c1', '#f43f5e'),
+  q:     ink('M6.6 6.6C6.4 3.9 8.3 2.4 10.3 2.5 12.5 2.6 14 4.1 13.8 6 13.6 8.4 10.6 8.8 10.4 11.8', 1.9, '#6d7cf0') + `<circle cx="10.4" cy="16" r="1.5" fill="#6d7cf0"/>`,
+  ex:    ink('M10.2 2.8 9.8 11.8', 2.3, '#f97316') + `<circle cx="9.8" cy="16" r="1.6" fill="#f97316"/>`,
+  note:  `<ellipse cx="7" cy="14.8" rx="3.2" ry="2.4" transform="rotate(-20 7 14.8)" fill="#a78bfa"/>` + ink('M9.8 14V3.2Q13.6 4.2 15 8', 1.8, '#8b5cf6'),
+  zzz:   ink('M3.5 8.5H9.5L3.5 15H9.5', 1.8, '#60a5fa') + ink('M11.5 3.5H16L11.5 8.5H16', 1.5, '#93c5fd'),
+  fish:  `<g transform="translate(1.6 5.6) scale(1.2)">${crayon('M1 5C4 1.4 8.4 1.4 11 5 8.4 8.6 4 8.6 1 5ZM11 5 15 2V8Z', '#cfe3ff', '#3b82f6', 1.3)}<circle cx="4.2" cy="4.4" r=".95" fill="#3b82f6"/></g>`,
+  bone:  `<g transform="translate(0 5)">${crayon(BONE_D, '#fdebc8', '#d39b5c', 1.4)}</g>`,
+  bubble:crayon('M12.6 12A4.6 4.6 0 1 1 12.59 11.9Z', '#e0f2fe', '#38bdf8', 1.4) + crayon('M17.6 5.5A2.6 2.6 0 1 1 17.59 5.4Z', '#e0f2fe', '#38bdf8', 1.3) + ink('M6 10.4Q6.8 9.2 8 9', 1.2, '#7dd3fc'),
+  swirl: ink('M10.2 10.3C10.9 9.6 10.2 8.4 9.2 8.8 7.8 9.3 8 11.6 9.8 12 12.3 12.5 13.4 9.6 12.2 7.6 10.6 5 6.6 5.6 5.6 8.6 4.4 12.2 7.4 15.6 11 15.2 14.6 14.8 16.6 11.6 16.2 8.4', 1.8, '#7c83e8'),
+  wave:  ink('M2 10Q4.5 5.5 7 10T12 10T17 10', 1.8, '#38bdf8'),
+  dots:  [5, 10, 15].map(x => `<circle cx="${x}" cy="11" r="1.7" fill="#a1a1aa"/>`).join(''),
+  anger: ink('M7.5 3Q8 7.5 3.5 8M12.5 3Q12 7.5 16.5 8M7.5 17Q8 12.5 3.5 12M12.5 17Q12 12.5 16.5 12', 2, '#ef4444'),
+  spark: crayon('M10 2C10.6 7 13 9.4 18 10 13 10.6 10.6 13 10 18 9.4 13 7 10.6 2 10 7 9.4 9.4 7 10 2Z', '#fde68a', '#f59e0b', 1.3),
+};
+const SYM_BUBBLE = keys => {
+  const n = keys.length, w = 10 + n * 22, h = 30;
+  const body = `M9 1.5H${w - 9}Q${w - 1.5} 1.5 ${w - 1.5} 9V${h - 15}Q${w - 1.5} ${h - 8} ${w - 9} ${h - 8}H${w / 2 + 5}L${w / 2 - 1} ${h - 1.5}L${w / 2 - 1.5} ${h - 8}H9Q1.5 ${h - 8} 1.5 ${h - 15}V9Q1.5 1.5 9 1.5Z`;
+  return sticker(
+    `<path d="${body}" fill="#fff" stroke="#fff" stroke-width="5" stroke-linejoin="round"/>` +
+    `<path d="${body}" fill="#fff" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>` +
+    keys.map((k, i) => `<g transform="translate(${6 + i * 22} 1.5) scale(.95)" filter="url(#crayon)">${SYM[k]}</g>`).join(''), w, h);
+};
+
+/* ---------- faces: real eyes from Figma, swapped for ink strokes when expressive ---------- */
+function spiral(x, y, r) {
+  let d = '';
+  for (let i = 0; i <= 28; i++) { const a = i / 28 * Math.PI * 3.4, rr = r * i / 28; d += (i ? 'L' : 'M') + (x + Math.cos(a) * rr).toFixed(2) + ' ' + (y + Math.sin(a) * rr).toFixed(2); }
+  return d;
+}
+const EYES = {
+  happy:   (c, r) => `M${c.x - r} ${c.y + r * .45}Q${c.x} ${c.y - r} ${c.x + r} ${c.y + r * .45}`,
+  closed:  (c, r) => `M${c.x - r} ${c.y - r * .1}Q${c.x} ${c.y + r * .85} ${c.x + r} ${c.y - r * .1}`,
+  line:    (c, r) => `M${c.x - r} ${c.y + .3}L${c.x + r} ${c.y + .3}`,
+  squeeze: (c, r, s) => `M${c.x - r * .8 * s} ${c.y - r * .85}L${c.x + r * .8 * s} ${c.y}L${c.x - r * .8 * s} ${c.y + r * .85}`,
+  dizzy:   (c, r) => spiral(c.x, c.y, r * 1.05),
+};
+
+/* ---------- popover ---------- */
+const Pop = (() => {
+  const el = document.getElementById('pop');
+  const content = el.querySelector('.content');
+  const arrow = el.querySelector('.arrow');
+  let owner = null, onClose = null, anchorRef = null, sideRef = 'bottom';
+  el.addEventListener('pointerdown', e => e.stopPropagation());
+  function place(anchor, side) {
+    const a = typeof anchor === 'function' ? anchor() : anchor;
+    if (!a) return;
+    const r = a.getBoundingClientRect();
+    const w = el.offsetWidth, h = el.offsetHeight;
+    const cx = r.left + r.width / 2;
+    const left = Math.max(8, Math.min(innerWidth - w - 8, cx - w / 2));
+    const above = r.top - 8 - 13 - h, below = r.bottom + 8 + 13;
+    if (side === 'bottom' && above < 8) side = 'top';
+    el.dataset.side = side;
+    el.style.left = left + 'px';
+    el.style.top = (side === 'bottom' ? above : below) + 'px';
+    arrow.style.left = Math.max(18, Math.min(w - 46, cx - left - 14)) + 'px';
+  }
+  return {
+    get owner() { return owner; },
+    open(key, anchor, html, { side = 'bottom', bind, close } = {}) {
+      this.close();
+      owner = key; onClose = close; anchorRef = anchor; sideRef = side;
+      content.innerHTML = html;
+      el.classList.add('open');
+      bind && bind(content);
+      place(anchor, side);
+      if (!reduced) el.animate(
+        [{ opacity: 0, transform: `translateY(${el.dataset.side === 'bottom' ? 6 : -6}px) scale(.97)` }, { opacity: 1, transform: 'none' }],
+        { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    },
+    reposition() { if (owner) place(anchorRef, sideRef); },
+    close() {
+      if (!owner) return;
+      el.classList.remove('open');
+      const cb = onClose; owner = null; onClose = null;
+      cb && cb();
+    },
+  };
+})();
+
+/* ---------- the pet ---------- */
+let pet = null;
+let lastKind = 'apple', lastAcc = null;
+
+class Pet {
+  constructor(kind, acc) {
+    this.el = document.createElement('div');
+    this.el.className = 'pet';
+    this.el.innerHTML = '<div class="cardsel"></div><div class="ground"></div><div class="lift"><div class="squash"><div class="roll"><div class="flip"><div class="pose"><div class="anim"><div class="art"></div></div></div></div></div></div></div>';
+    this.menu = document.createElement('div');
+    this.menu.className = 'menu';
+    paper.append(this.el, this.menu);
+    this.q = s => this.el.querySelector(s);
+    this.artEl = this.q('.art');
+    this.poseEl = this.q('.pose');
+    this.animEl = this.q('.anim');
+    const now = performance.now();
+    this.S = {
+      x: stageW() / 2 - 40 * ZOOM, y: innerHeight / 2 - 40 * ZOOM, vx: 0, vy: 0,
+      rot: 0, rotV: 0, sx: 1, sy: 1, sxV: 0, syV: 0, lift: 0, liftV: 0, liftT: 0, tilt: 0,
+      leaf: 0, leafV: 0, leafT: 0, puff: 1, puffV: 0, puffT: 1, puffK: .2, op: 1, opT: 1,
+      flat: 0, flatT: 0, st: 0, stT: 0, moss: 0, hop: 0, dir: 1,
+      mode: 'idle', move: null, phys: null, lastActive: now, lastTouch: now, nextIdle: 6000,
+      bites: 0, taps: [], drive: null, loop: null, sleep: 0,
+    };
+    this.acc = acc || null;
+    this.el.addEventListener('pointerdown', e => this.onDown(e));
+    this.el.addEventListener('pointermove', e => this.onMove(e));
+    this.el.addEventListener('pointerup', e => this.onUp(e));
+    this.el.addEventListener('pointercancel', e => this.onUp(e));
+    this.menu.addEventListener('pointerdown', e => e.stopPropagation());
+    this.menu.addEventListener('click', e => this.onMenu(e));
+    this.setKind(kind, false);
+    this.blinkLoop();
+  }
+
+  get A() { return PET[this.kind]; }
+  center() { return { x: this.S.x + 40 * ZOOM, y: this.S.y + 40 * ZOOM }; }
+  head() {
+    const S = this.S, [hx, hy0] = this.A.at.crown;
+    const b = this.accEl?.box;
+    const hy = 40 + (Math.min(hy0, b ? b.y + 4 : 99) - 40) * S.puff;
+    return { x: S.x + (S.dir < 0 ? 80 - hx : hx) * ZOOM, y: S.y + (hy + S.hop) * ZOOM - 9 * S.lift * ZOOM };
+  }
+  // a point in the 80×80 pet frame → page px
+  pt(x, y) {
+    const S = this.S;
+    return { x: S.x + (S.dir < 0 ? 80 - x : x) * ZOOM, y: S.y + (y + S.hop) * ZOOM - 9 * S.lift * ZOOM };
+  }
+
+  /* ----- build ----- */
+  setKind(kind, animate = true) {
+    if (!PET[kind]) return;
+    const swap = () => {
+      this.kind = kind; lastKind = kind;
+      this.el.dataset.kind = kind;
+      this.F = buildArt(this.artEl, kind);
+      this.springParts = [];
+      for (const [name, origins, gains] of this.A.spring) {
+        this.F.parts(name).forEach((el, i) => {
+          el.style.transformOrigin = origins[i] ?? origins[0];
+          this.springParts.push({ el, g: gains[i] ?? gains[0] });
+        });
+      }
+      this.F.eyes.forEach(e => { e.style.transformOrigin = 'center'; e.style.transition = 'transform .08s'; });
+      this.F.parts('Spike').forEach(e => e.style.transformOrigin = '50% 100%');
+      this.F.parts('Moss').forEach(e => e.style.transformOrigin = '50% 0%');
+      Object.assign(this.S, { bites: 0, moss: 0, op: kind === 'ghost' ? .85 : 1, opT: kind === 'ghost' ? .85 : 1, dir: 1, mode: 'idle', sleep: 0 });
+      this.animEl.querySelectorAll('.ovl').forEach(o => o.remove());
+      this.flower = false;
+      if (kind === 'apple') this.setupBites();
+      this.accEl = mountAcc(this.artEl, kind, this.acc);
+      this.fitSel();
+      this.setFace('rest');
+      if (this.selected) this.renderMenu();
+    };
+    if (!animate || reduced) return swap();
+    this.interrupt();
+    this.kindTarget = kind;
+    const a = this.artEl.animate([{ transform: 'none' }, { transform: 'scale(1.18, .15)', opacity: .4 }], { duration: 130, easing: 'ease-in' });
+    // interrupt() cancels art animations; the swap must still happen
+    a.onfinish = a.oncancel = () => {
+      if (this.dead || this.kind === kind || this.kindTarget !== kind) return;
+      swap();
+      this.enter();
+    };
+  }
+
+  setAcc(name) {
+    if (name === this.acc || (name && !ACC[name])) return;
+    const old = this.accEl;
+    if (old) {
+      old.animate([{ opacity: 1 }, { transform: `${old.style.transform} translateY(-30%) rotate(-25deg)`, opacity: 0 }], { duration: 220, easing: 'ease-in' }).onfinish = () => old.remove();
+      this.accEl = null;
+    }
+    this.acc = name; lastAcc = name;
+    if (!name) { this.fitSel(); this.kick(.3, -.3); this.renderMenu(); return; }
+    setTimeout(() => {
+      if (this.acc !== name) return;
+      this.accEl = mountAcc(this.artEl, this.kind, name);
+      this.fitSel(); this.placeMenu();
+      this.accEnter(name);
+    }, old ? 140 : 0);
+    this.renderMenu();
+  }
+
+  /* how an accessory lands on the pet */
+  accEnter(name) {
+    const w = this.accEl, base = w.style.transform || '', c = ACC[name];
+    const t = s => `${base} ${s}`.trim() || 'none';
+    const K = {
+      drop:  [[{ transform: t('translateY(-70%)'), opacity: 0 }, { opacity: 1, offset: .3 }, { transform: t('') }], 380, 'cubic-bezier(.3,1.4,.5,1)', 260],
+      slap:  [[{ transform: t('scale(1.9) rotate(-25deg)'), opacity: 0 }, { transform: t('scale(.9)'), opacity: 1, offset: .55 }, { transform: t('') }], 300, 'ease-out', 160],
+      spin:  [[{ transform: t('rotate(-300deg) scale(.3)'), opacity: 0 }, { opacity: 1, offset: .3 }, { transform: t('') }], 460, 'cubic-bezier(.2,.9,.3,1.2)', 380],
+      flip:  [[{ transform: t('translateY(-60%) scaleX(0)'), opacity: 0 }, { transform: t('translateY(-20%) scaleX(-1)'), opacity: 1, offset: .5 }, { transform: t('') }], 460, 'ease-out', 380],
+      wrap:  [[{ transform: t('scaleX(0)') }, { transform: t('scaleX(1.12)'), offset: .7 }, { transform: t('') }], 420, 'ease-out', 300],
+      slide: [[{ transform: t('translateY(-140%)'), opacity: 0 }, { opacity: 1, offset: .4 }, { transform: t('translateY(8%)'), offset: .8 }, { transform: t('') }], 420, 'ease-out', 340],
+      pop:   [[{ transform: t('scale(0)') }, { transform: t('scale(1.2)'), offset: .6 }, { transform: t('') }], 360, 'ease-out', 220],
+      grow:  [[{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0 0 0)' }], 700, 'ease-in-out', 120],
+    }[c.enter];
+    w.animate(K[0], { duration: reduced ? 1 : K[1], easing: K[2] });
+    setTimeout(() => {
+      if (this.accEl !== w) return;
+      if (c.enter !== 'grow') { this.kick(-.6, .6); this.leafKick(22); }
+      this.accFx(name);
+    }, K[3]);
+  }
+
+  /* what happens around an accessory once it's on */
+  accFx(name) {
+    const S = this.S, Z = ZOOM, b = this.accEl.box;
+    const mid = this.pt(b.x + b.w / 2, b.y + b.h / 2), top = this.pt(b.x + b.w / 2, b.y), bot = this.pt(b.x + b.w / 2, b.y + b.h);
+    const groundY = this.pt(0, this.A.at.base[1]).y;
+    const fall = (mk, n, every, from, opts = {}) => {
+      for (let i = 0; i < n; i++) setTimeout(() => {
+        const x = from.x + rand(-.5, .5) * (opts.spread ?? b.w) * Z, y = from.y, d = (opts.to ?? groundY) - y, sway = opts.sway ?? 0;
+        fx(mk(), x - 5 * Z, y, { dur: opts.dur ?? 600, fn: t => ({ x: Math.sin(t * 6 + i) * sway * Z, y: d * (opts.ease ? opts.ease(t) : t * t), r: opts.spin ? 200 * t : 0, o: fade(t, .75) }) });
+      }, i * every);
+    };
+    const burst = (n, from, cols, up = 1) => {
+      for (let i = 0; i < n; i++) {
+        const a = -Math.PI / 2 + rand(-1.1, 1.1) * up, v = rand(26, 52) * Z, col = cols[i % cols.length];
+        fx(FX.confetti(col), from.x, from.y, { dur: 1100, fn: t => ({ x: Math.cos(a) * v * t, y: Math.sin(a) * v * t + 70 * Z * t * t, r: 540 * t * (i % 2 ? 1 : -1), o: fade(t, .7) }) });
+      }
+    };
+    switch (ACC[name].fx) {
+      case 'clip':
+        [-1, 1].forEach(s => fx(FX.line, mid.x + s * (b.w / 2 + 3) * Z - 5 * Z, mid.y - 5 * Z, { dur: 420, fn: t => ({ x: s * 5 * Z * ease(t), y: 0, r: s > 0 ? -20 : 200, s: pop(t), o: fade(t, .5) }) }));
+        this.sym('ex');
+        return;
+      case 'sweat':
+        // one bead runs off the drop
+        this.face('line', 1200);
+        [0, 1].forEach(i => setTimeout(() => fx(FX.drop, bot.x - 5 * Z, bot.y - 4 * Z, { dur: 700, fn: t => ({ x: 0, y: 16 * Z * t * t, s: .6 + .2 * pop(t), o: fade(t, .6) }) }), i * 420));
+        setTimeout(() => this.sym('dots'), 300);
+        return;
+      case 'anger':
+        this.face('squeeze', 1100);
+        this.accEl.animate([{ transform: 'none' }, { transform: 'scale(1.25)' }, { transform: 'none' }], { duration: 260, iterations: 3, easing: 'ease-out' });
+        [0, 1, 2].forEach(i => setTimeout(() => this.kick(.35, -.35), i * 260));
+        this.sym('anger');
+        return;
+      case 'scribble':
+        [0, 1, 2].forEach(i => { const a = -Math.PI / 2 + (i - 1) * .8; fx(FX.squiggle, mid.x - 6 * Z, mid.y - 4 * Z, { dur: 800, fn: t => ({ x: Math.cos(a) * 26 * Z * ease(t), y: Math.sin(a) * 26 * Z * ease(t), r: (i - 1) * 30, s: pop(t), o: fade(t, .6) }) }); });
+        this.face('happy', 700);
+        return;
+      case 'music':
+        for (let i = 0; i < 6; i++) setTimeout(() => {
+          const s = i % 2 ? 1 : -1, p = this.pt(b.x + (s > 0 ? b.w : 0), b.y + b.h * .7);
+          fx(i % 3 ? FX.note : FX.note2, p.x - 8 * Z, p.y - 10 * Z, { dur: 1200, fn: t => ({ x: s * 16 * Z * t + Math.sin(t * 9) * 3 * Z, y: -30 * Z * ease(t), s: pop(t), r: s * 15 * Math.sin(t * 6), o: fade(t) }) });
+        }, i * 150);
+        this.face('happy', 1200); S.tilt = 6; setTimeout(() => S.tilt = -6, 300); setTimeout(() => S.tilt = 0, 600);
+        return;
+      case 'swish':
+        [-1, 1].forEach(s => fx(FX.purr, mid.x + s * (b.w / 2 + 2) * Z - 5 * Z, mid.y - 8 * Z, { dur: 500, fn: t => ({ x: s * 6 * Z * t, y: 0, r: s < 0 ? 180 : 0, s: .9 + t * .3, o: 1 - t }) }));
+        this.sym('note');
+        return;
+      case 'snow':
+        fall(() => FX.snow, 9, 110, { x: this.center().x, y: S.y - 6 * Z }, { spread: 84, dur: 1500, sway: 4, ease: t => t, spin: 1 });
+        this.face('closed', 900);
+        return;
+      case 'sizzle':
+        for (let i = 0; i < 7; i++) { const a = -Math.PI / 2 + rand(-1.2, 1.2), v = rand(14, 26) * Z; fx(FX.oil, mid.x - 4 * Z, mid.y - 4 * Z, { dur: 520, fn: t => ({ x: Math.cos(a) * v * t, y: Math.sin(a) * v * t + 40 * Z * t * t, o: 1 - t * t }) }); }
+        this.face('squeeze', 400);
+        return;
+      case 'cool': {
+        const g = this.pt(b.x + b.w * .28, b.y + b.h * .35);
+        setTimeout(() => fx(FX.glint, g.x - 6 * Z, g.y - 6 * Z, { dur: 600, fn: t => ({ x: 0, y: 0, s: pop(t) * (1 - t * .3), r: 90 * t, o: fade(t, .5) }) }), 120);
+        this.sym('spark');
+        return;
+      }
+      case 'hearts': this.hearts(3); this.face('happy', 900); return;
+      case 'confetti': burst(18, top, CONFETTI); this.face('happy', 900); return;
+      case 'party':
+        [-1, 1].forEach(s => { const p = this.pt(b.x + b.w / 2 + s * 18, b.y + b.h); for (let i = 0; i < 9; i++) { const a = -Math.PI / 2 + s * rand(.3, 1), v = rand(30, 56) * Z; fx(FX.confetti(CONFETTI[i % 6]), p.x, p.y, { dur: 1000, fn: t => ({ x: Math.cos(a) * v * t, y: Math.sin(a) * v * t + 70 * Z * t * t, r: 600 * t, o: fade(t, .7) }) }); } });
+        this.face('happy', 1000);
+        return;
+      case 'light':
+        this.glowBulb();
+        for (let i = 0; i < 6; i++) { const a = -Math.PI / 2 + (i - 2.5) * .45; fx(FX.line, mid.x - 5 * Z, mid.y - 4 * Z, { dur: 520, fn: t => ({ x: Math.cos(a) * (12 + 10 * ease(t)) * Z, y: Math.sin(a) * (12 + 10 * ease(t)) * Z, r: a * 57.3 - 36, s: pop(t), o: fade(t, .5) }) }); }
+        this.sym('ex');
+        return;
+      case 'sleep': this.face('closed', 1600); this.zzz(); return;
+      case 'rain':
+        // the cloud lets go of a short shower onto its owner
+        this.face('squeeze');
+        fall(() => FX.drop, 26, 70, { x: bot.x, y: bot.y - 3 * Z }, { spread: b.w * .8, dur: 520, to: groundY - 4 * Z });
+        setTimeout(() => { if (this.accEl?.box === b) { this.face('rest'); this.sym('dots'); this.splash(4); } }, 2000);
+        return;
+      case 'rainbow':
+        for (let i = 0; i <= 8; i++) setTimeout(() => {
+          const ang = Math.PI + Math.PI * i / 8, r = b.w / 2 * .8;
+          const p = this.pt(b.x + b.w / 2 + Math.cos(ang) * r, b.y + b.h + Math.sin(ang) * r * (b.h / (b.w / 2)));
+          fx(FX.sparkC(RAINBOW[i % 6]), p.x - 8 * Z, p.y - 8 * Z, { dur: 700, fn: t => ({ x: 0, y: -6 * Z * t, s: pop(t) * .8, r: 90 * t, o: fade(t, .5) }) });
+        }, i * 70);
+        setTimeout(() => this.face('happy', 900), 500);
+        return;
+      case 'jingle':
+        fall(() => FX.snow, 7, 130, { x: this.center().x, y: S.y - 6 * Z }, { spread: 80, dur: 1500, sway: 4, ease: t => t, spin: 1 });
+        this.sym('note'); this.face('happy', 900);
+        return;
+    }
+  }
+
+  fitSel() {
+    const b = this.accEl?.box;
+    const x0 = Math.min(0, b ? b.x : 0), y0 = Math.min(0, b ? b.y : 0);
+    const x1 = Math.max(80, b ? b.x + b.w : 80), y1 = Math.max(80, b ? b.y + b.h : 80);
+    const pct = v => v / 80 * 100 + '%';
+    Object.assign(this.q('.cardsel').style, {
+      inset: 'auto', left: `calc(${pct(x0)} - 8px)`, top: `calc(${pct(y0)} - 8px)`,
+      width: `calc(${pct(x1 - x0)} + 16px)`, height: `calc(${pct(y1 - y0)} + 16px)`,
+    });
+  }
+
+  /* ----- face ----- */
+  setFace(kind) {
+    const F = this.F;
+    this.faceKind = kind;
+    F.ov.innerHTML = '';
+    F.eyes.forEach(e => { e.style.opacity = ''; e.style.transform = ''; });
+    F.mouths.forEach(m => m.style.opacity = '');
+    if (kind === 'rest' || (this.A.noBlink && (kind === 'happy' || kind === 'closed'))) return;
+    F.eyes.forEach(e => e.style.opacity = 0);
+    const n = F.eyeC.length;
+    F.ov.innerHTML = F.eyeC.map((c, i) => {
+      const r = Math.max(2.3, c.w * .55);
+      return `<path d="${EYES[kind](c, r, n === 1 || i === 0 ? 1 : -1)}" stroke-width="${kind === 'dizzy' ? 1.4 : 2}"/>`;
+    }).join('');
+  }
+  face(kind, ms) {
+    clearTimeout(this.faceTimer);
+    this.setFace(kind);
+    if (ms) this.faceTimer = setTimeout(() => this.restFace(), ms);
+  }
+  restFace() {
+    const m = this.S.mode;
+    if (m === 'pet') return;
+    this.setFace('rest');
+  }
+  mouthO(on) {
+    const F = this.F;
+    F.ov.querySelector('.o')?.remove();
+    if (!on || !F.mouths.length) { F.mouths.forEach(m => m.style.opacity = ''); return; }
+    const c = F.box(F.mouths[0]);
+    F.mouths.forEach(m => m.style.opacity = 0);
+    F.ov.insertAdjacentHTML('beforeend', `<ellipse class="o" cx="${c.x}" cy="${c.y + .6}" rx="2" ry="2.5" fill="${INK}" stroke="none"/>`);
+  }
+  blink(slow) {
+    if (this.faceKind !== 'rest' || this.A.noBlink) return;
+    this.F.eyes.forEach(e => { e.style.transition = `transform ${slow ? .32 : .08}s`; e.style.transform = 'scaleY(.12)'; });
+    setTimeout(() => this.F.eyes.forEach(e => e.style.transform = ''), slow ? 520 : 110);
+  }
+  blinkLoop() {
+    this.blinkT = setTimeout(() => { if (this.S.mode !== 'pet') this.blink(); this.blinkLoop(); }, rand(2400, 5200));
+  }
+
+  /* ----- springs & fx ----- */
+  kick(sx, sy) { this.S.sxV += sx; this.S.syV += sy; }
+  leafKick(v) { this.S.leafV += v; }
+  sym(keys, { hold = 1150 } = {}) {
+    keys = [].concat(keys);
+    const h = this.head(), w = 10 + keys.length * 22;
+    fx(SYM_BUBBLE(keys), h.x - w / 2 * ZOOM + 10 * ZOOM, h.y - 36 * ZOOM, {
+      dur: hold, fn: t => ({ x: 0, y: -6 * ZOOM * ease(t), s: pop(t), o: fade(t, .75) }),
+    });
+  }
+  hearts(n = 1) {
+    const h = this.head();
+    for (let i = 0; i < n; i++) {
+      const dx = rand(-.5, .5) * 50 * ZOOM, col = Math.random() < .5 ? '#fda4af' : '#ff637e';
+      fx(FX.heart(col), h.x - 10 * ZOOM + dx * .3, h.y - 12 * ZOOM, {
+        dur: 1100, fn: t => ({ x: dx * ease(t) * .6, y: -36 * ZOOM * ease(t), s: pop(t), o: fade(t), r: dx * .3 * t }),
+      });
+    }
+  }
+  sparkles(n = 4) {
+    const c = this.center();
+    for (let i = 0; i < n; i++) {
+      const a = i / n * Math.PI * 2 + .4, r = 42 * ZOOM;
+      fx(FX.spark, c.x - 8 * ZOOM, c.y - 8 * ZOOM, {
+        dur: 800, fn: t => ({ x: Math.cos(a) * r * ease(t), y: Math.sin(a) * r * ease(t), s: pop(t) * (1 - t * .4), o: fade(t, .6), r: 90 * t }),
+      });
+    }
+  }
+  crumbs(px, py, cols = ['#fef3c7', '#f43f5e']) {
+    for (let i = 0; i < 5; i++) {
+      const a = -Math.PI / 2 + rand(-1.2, 1.2), v = rand(18, 40) * ZOOM, col = cols[i % cols.length];
+      fx(FX.crumb(col), px, py, { dur: 650, fn: t => ({ x: Math.cos(a) * v * t, y: Math.sin(a) * v * t + 60 * ZOOM * t * t, r: 360 * t * (i % 2 ? 1 : -1), o: 1 - t * t }) });
+    }
+  }
+  zzz() {
+    const h = this.head();
+    [0, 1, 2].forEach(i => setTimeout(() => fx(FX.z(10 + i * 2), h.x + 8 * ZOOM, h.y - 4 * ZOOM, {
+      dur: 1500, fn: t => ({ x: (12 + Math.sin(t * 6) * 4) * ZOOM * t, y: -26 * ZOOM * t, s: pop(t), o: fade(t, .6) }),
+    }), i * 380));
+  }
+  notes() {
+    const h = this.head(), side = Math.random() < .5 ? -1 : 1;
+    fx(FX.note, h.x + side * 14 * ZOOM - 8 * ZOOM, h.y, {
+      dur: 1300, fn: t => ({ x: side * 14 * ZOOM * t + Math.sin(t * 9) * 3 * ZOOM, y: -30 * ZOOM * ease(t), s: pop(t), o: fade(t), r: side * 15 * Math.sin(t * 6) }),
+    });
+  }
+  ripple() {
+    const c = this.center(), S = this.S;
+    const bx = c.x - S.dir * 26 * ZOOM - 10 * ZOOM, by = S.y + 62 * ZOOM;
+    fx(FX.ripple, bx, by, { dur: 900, fn: t => ({ x: -S.dir * 6 * ZOOM * t, y: 0, s: .7 + t * .6, o: 1 - t }) });
+  }
+  splash(n = 5) {
+    const c = this.center(), by = this.S.y + 66 * ZOOM;
+    for (let i = 0; i < n; i++) {
+      const a = -Math.PI / 2 + (i / (n - 1) - .5) * 2.2, v = rand(20, 32) * ZOOM;
+      fx(FX.drop, c.x - 5 * ZOOM, by, { dur: 600, fn: t => ({ x: Math.cos(a) * v * t, y: Math.sin(a) * v * t + 70 * ZOOM * t * t, r: a * 57 + 90, o: 1 - t * t }) });
+    }
+  }
+  bubbles(n = 4) {
+    const S = this.S, mx = S.x + (S.dir < 0 ? 12 : 68) * ZOOM, my = S.y + 44 * ZOOM;
+    for (let i = 0; i < n; i++) setTimeout(() => fx(FX.bubble, mx, my, {
+      dur: 1600, fn: t => ({ x: S.dir * 8 * ZOOM * t + Math.sin(t * 8 + i) * 3 * ZOOM, y: -44 * ZOOM * t, s: .5 + t * .7, o: fade(t, .75) }),
+    }), i * 260);
+  }
+  impact() {
+    const S = this.S, y = S.y + 64 * ZOOM;
+    fx(FX.line, S.x + 4 * ZOOM, y, { dur: 500, fn: t => ({ x: -6 * ZOOM * ease(t), y: 0, r: 180, s: pop(t), o: fade(t, .5) }) });
+    fx(FX.line, S.x + 66 * ZOOM, y, { dur: 500, fn: t => ({ x: 6 * ZOOM * ease(t), y: 0, r: 0, s: pop(t), o: fade(t, .5) }) });
+  }
+  purr() {
+    const c = this.center();
+    [-1, 1].forEach(s => fx(FX.purr, c.x + s * 38 * ZOOM - 5 * ZOOM, c.y - 8 * ZOOM, {
+      dur: 700, fn: t => ({ x: s * 8 * ZOOM * t, y: 0, r: s < 0 ? 180 : 0, s: .8 + t * .4, o: 1 - t }),
+    }));
+  }
+  drizzle(n) {
+    const b = this.accEl.box, from = this.pt(b.x + b.w / 2, b.y + b.h - 3), to = this.pt(0, this.A.at.base[1] - 4).y;
+    for (let i = 0; i < n; i++) setTimeout(() => {
+      const x = from.x + rand(-.4, .4) * b.w * ZOOM;
+      fx(FX.drop, x - 5 * ZOOM, from.y, { dur: 520, fn: t => ({ x: 0, y: (to - from.y) * t * t, o: fade(t, .75) }) });
+    }, i * 70);
+  }
+  part(name, frames, opts) { this.F.parts(name).forEach((el, i) => el.animate(typeof frames === 'function' ? frames(i) : frames, opts)); }
+  glowBulb() {
+    if (this.acc !== '灯泡' || !this.accEl) return;
+    this.accEl.animate([{ filter: 'none' }, { filter: 'drop-shadow(0 0 6px #fde047) drop-shadow(0 0 14px #fde047) brightness(1.08)' }, { filter: 'none' }], { duration: 900, easing: 'ease-out' });
+  }
+
+  /* ----- scripted motion ----- */
+  seq() { const t = {}; this.tok = t; return () => this.tok === t; }
+  tween(o) {
+    return new Promise(res => {
+      const S = this.S;
+      S.mode = o.mode || 'move';
+      S.move = { x0: S.x, y0: S.y, x1: o.x ?? S.x, y1: o.y ?? S.y, t0: performance.now(), dur: o.dur, ease: o.ease || inOut,
+                 hop: o.hop, rot: o.rot, tick: o.tick, done: res, free: o.free };
+    });
+  }
+  wait(ms) { return new Promise(r => setTimeout(r, ms)); }
+  interrupt() {
+    const S = this.S;
+    this.tok = null;
+    S.move = null; S.phys = null; S.hop = 0; S.drive = null; S.loop = null; S.tilt = 0;
+    S.flatT = 0; S.stT = 0; S.puffK = .2; S.puffT = 1; S.leafT = 0; S.heavy = 0;
+    S.opT = this.kind === 'ghost' ? (document.body.classList.contains('dark') ? 1 : .85) : 1;
+    this.animEl.getAnimations().forEach(a => a.cancel());
+    this.artEl.getAnimations({ subtree: true }).forEach(a => a.cancel());
+    this.poseEl.getAnimations().forEach(a => a.cancel());
+    Object.assign(this.poseEl.style, { transition: 'transform .35s cubic-bezier(.3,1.2,.5,1), opacity .3s', transform: '', opacity: '', clipPath: '', transformOrigin: '' });
+    this.F.eyes.forEach(e => e.style.translate = '');
+    this.F.svg.querySelectorAll('[data-hide]').forEach(e => { e.style.opacity = ''; e.removeAttribute('data-hide'); });
+    this.mouthO(false);
+    if (S.mode !== 'pet') S.mode = 'idle';
+  }
+  jump(h, dur, flip) {
+    const S = this.S, t0 = performance.now(), base = S.rot;
+    const step = now => {
+      const t = Math.min(1, (now - t0) / dur);
+      if (S.mode === 'drag' || S.move) return;
+      S.hop = -h * Math.sin(Math.PI * t);
+      if (flip) S.rot = base + 360 * inOut(t) * S.dir;
+      if (t < 1) requestAnimationFrame(step);
+      else { S.hop = 0; if (flip) S.rot = base; this.kick(.7, -.7); }
+    };
+    this.kick(-.5, .5);
+    requestAnimationFrame(step);
+  }
+  bounds() { return { W: stageW() - 80 * ZOOM, H: innerHeight - 80 * ZOOM }; }
+  randomSpot(r) {
+    const { W, H } = this.bounds(), S = this.S;
+    const a = rand(0, Math.PI * 2), d = rand(.5, 1) * r * ZOOM;
+    return { x: Math.max(16, Math.min(W - 16, S.x + Math.cos(a) * d)), y: Math.max(80, Math.min(H - 80, S.y + Math.sin(a) * d * .6)) };
+  }
+  face2(x) { if (this.A.facing && Math.abs(x - this.S.x) > 4) this.S.dir = x < this.S.x ? -1 : 1; }
+
+  /* ----- per-pet behaviour (Character bible) ----- */
+  combo() {
+    const now = performance.now(), T = this.S.taps;
+    T.push(now);
+    while (T.length > 1 && now - T[T.length - 2] > 450) T.splice(0, T.length - 1);
+    return T.length;
+  }
+
+  bite() {
+    const S = this.S;
+    if (S.bites >= 3) { this.kick(.5, -.5); this.face('squeeze', 400); return; }
+    const i = S.bites++;
+    this.kick(-.9, .9); this.leafKick(14);
+    this.face('squeeze', 0); this.mouthO(true);
+    setTimeout(() => {
+      this.addBite(i);
+      const b = BITES[i];
+      this.crumbs(S.x + b.x * ZOOM - 5 * ZOOM, S.y + b.y * ZOOM - 5 * ZOOM);
+      this.mouthO(false);
+      let k = 0;
+      const chew = setInterval(() => {
+        k++; this.mouthO(k % 2 === 1); this.kick(.12, -.12);
+        if (k >= 5) {
+          clearInterval(chew); this.mouthO(false);
+          if (S.bites >= 3) { this.face('dizzy'); this.kick(-.6, .6); setTimeout(() => this.regrow(), 4200); }
+          else this.face('rest');
+        }
+      }, 140);
+    }, 110);
+  }
+  setupBites() {
+    const F = this.F, s = F.svg, id = 'u' + (++uid);
+    const body = F.parts('Body')[0];
+    s.querySelector('defs').insertAdjacentHTML('beforeend',
+      `<mask id="${id}-m" maskUnits="userSpaceOnUse" x="-10" y="-10" width="100" height="100"><rect x="-10" y="-10" width="100" height="100" fill="#fff"/><g class="holes"></g></mask>` +
+      `<clipPath id="${id}-c"><use href="#${body.id}"/></clipPath>`);
+    F.root.insertAdjacentHTML('afterend', `<g class="flesh" clip-path="url(#${id}-c)"></g>`);
+    this.bite$ = { mask: `url(#${id}-m)`, holes: s.querySelector('.holes'), flesh: s.querySelector('.flesh') };
+    F.root.setAttribute('mask', this.bite$.mask);
+    this.bite$.flesh.setAttribute('mask', this.bite$.mask);
+  }
+  addBite(i) {
+    const b = BITES[i], B = this.bite$;
+    B.holes.insertAdjacentHTML('beforeend', `<circle cx="${b.x}" cy="${b.y}" r="${b.r}" fill="#000"/>`);
+    B.flesh.insertAdjacentHTML('beforeend', `<circle cx="${b.x}" cy="${b.y}" r="${b.r + 3}" fill="#fef3c7"/><circle cx="${b.x}" cy="${b.y}" r="${b.r}" fill="none" stroke="${INK}" stroke-width="2.2"/>`);
+    this.refreshMasks();
+  }
+  refreshMasks() {
+    // Chrome/Safari cache mask rasters; re-attaching forces the new holes to render
+    [this.F.root, this.bite$.flesh].forEach(n => { n.removeAttribute('mask'); void n.getBBox(); n.setAttribute('mask', this.bite$.mask); });
+  }
+  regrow() {
+    const S = this.S;
+    if (this.kind !== 'apple' || S.bites < 3) return;
+    this.kick(-.5, .5);
+    setTimeout(() => {
+      this.bite$.holes.innerHTML = ''; this.bite$.flesh.innerHTML = ''; this.refreshMasks();
+      S.bites = 0; S.sx = .55; S.sy = .55; this.kick(1.4, 1.4); this.leafKick(30);
+      this.sparkles(); this.face('happy', 900);
+    }, 160);
+  }
+
+  bloom() {
+    this.flower = true;
+    const [lx, ly] = [47.8, 11.6];
+    const petals = [-90, -18, 54, 126, 198].map(a => {
+      const r = a * Math.PI / 180, px = (lx + Math.cos(r) * 2.5).toFixed(2), py = (ly + Math.sin(r) * 2.5).toFixed(2);
+      return `<ellipse cx="${px}" cy="${py}" rx="2.2" ry="1.9" transform="rotate(${a} ${px} ${py})"/>`;
+    }).join('');
+    const stem = `M47.6 21C47.4 18 47.9 15.6 ${lx} ${ly + 2}`;
+    this.F.deco.innerHTML =
+      `<g class="flower"><g fill="#fff" stroke="#fff" stroke-width="4.2">${petals}</g>` +
+      `<path d="${stem}" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>` +
+      `<g fill="#fda4af" stroke="${INK}" stroke-width="1.3">${petals}</g>` +
+      `<circle cx="${lx}" cy="${ly}" r="1.7" fill="#fcd34d" stroke="${INK}" stroke-width="1.2"/></g>`;
+    const f = this.F.deco.firstChild;
+    f.style.transformBox = 'fill-box'; f.style.transformOrigin = '50% 100%';
+    f.animate([{ transform: 'scale(0) rotate(-40deg)' }, { transform: 'scale(1.2)', offset: .6 }, { transform: 'none' }], { duration: 600, easing: 'cubic-bezier(.3,1.3,.5,1)' });
+    this.sparkles(3);
+  }
+
+  async wander() {
+    const S = this.S, alive = this.seq();
+    switch (this.A.move) {
+      case 'roll': {
+        const R = 28 * ZOOM, circ = 2 * Math.PI * R, { W } = this.bounds();
+        const room = { '-1': S.x - 24, '1': W - 24 - S.x };
+        let dir = Math.random() < .5 ? -1 : 1;
+        if (room[dir] < circ * .5 && room[-dir] > room[dir]) dir = -dir;
+        const dist = Math.max(0, Math.min(circ * (Math.random() < .65 ? 1 : 2), room[dir]));
+        if (dist < 20) return;
+        const rot0 = S.rot, rot1 = rot0 + dir * dist / R * 57.2958;
+        this.face('closed', 300);
+        await this.tween({ x: S.x + dir * dist, dur: 300 + dist / circ * 1000, rot: t => rot0 + (rot1 - rot0) * inOut(t) }); if (!alive()) return;
+        S.rot = ((rot1 % 360) + 540) % 360 - 180; S.rotV = dir * 5; this.kick(.4, -.4); this.leafKick(20); S.mode = 'idle';
+        return;
+      }
+      case 'swim': {
+        const p = this.randomSpot(170); this.face2(p.x);
+        let lastR = 0;
+        await this.tween({ ...p, dur: Math.hypot(p.x - S.x, p.y - S.y) / .09 + 400, rot: t => Math.sin(t * Math.PI * 4) * 3,
+          tick: t => { const now = performance.now(); if (now - lastR > 220) { lastR = now; this.ripple(); } } });
+        if (alive()) S.mode = 'idle';
+        return;
+      }
+      case 'still': {
+        await this.tween({ x: S.x + (Math.random() < .5 ? -1 : 1), dur: 700 });
+        if (alive()) S.mode = 'idle';
+        return;
+      }
+      case 'walk': {
+        const p = this.randomSpot(90);
+        await this.tween({ ...p, dur: Math.hypot(p.x - S.x, p.y - S.y) / .05 + 500, ease: t => t, rot: t => Math.sin(t * Math.PI * 8) * 3, hop: t => -1.2 * Math.abs(Math.sin(t * Math.PI * 8)) });
+        if (!alive()) return;
+        this.kick(.3, -.3); S.mode = 'idle';
+        return;
+      }
+      case 'sniff': {
+        const p = this.randomSpot(160);
+        await this.tween({ ...p, dur: Math.hypot(p.x - S.x, p.y - S.y) / .07 + 500, ease: t => t,
+          rot: t => 6 + Math.sin(t * Math.PI * 10) * 2, hop: t => -2.4 * Math.abs(Math.sin(t * Math.PI * 10)),
+          tick: () => { if (Math.random() < .06) this.leafKick(16); } });
+        if (!alive()) return;
+        S.mode = 'idle'; S.rotV = -3;
+        return;
+      }
+      case 'hop': {
+        const p = this.randomSpot(150); this.face2(p.x);
+        const n = Math.max(2, Math.round(Math.hypot(p.x - S.x, p.y - S.y) / (34 * ZOOM)));
+        const fly = Math.random() < .3;
+        if (fly) S.drive = 'flap';
+        await this.tween({ ...p, dur: n * 280, ease: t => t, hop: fly ? t => -22 * Math.sin(Math.PI * t) : t => -10 * Math.abs(Math.sin(n * Math.PI * t)) });
+        if (!alive()) return;
+        S.drive = null; this.kick(.6, -.6); S.mode = 'idle';
+        return;
+      }
+      case 'float': {
+        const p = this.randomSpot(200);
+        await this.tween({ ...p, dur: 2600, hop: t => Math.sin(t * Math.PI * 2) * 4, rot: t => Math.sin(t * Math.PI * 2) * 5 });
+        if (alive()) S.mode = 'idle';
+        return;
+      }
+      case 'drift': {
+        const dart = Math.random() < .35;
+        const p = this.randomSpot(dart ? 110 : 130); this.face2(p.x);
+        if (dart) this.leafKick(50);
+        await this.tween({ ...p, dur: dart ? 420 : 2200, ease: dart ? ease : inOut, rot: dart ? null : t => Math.sin(t * Math.PI * 2) * 3 });
+        if (alive()) S.mode = 'idle';
+        return;
+      }
+    }
+  }
+
+  /* ----- input ----- */
+  onDown(e) {
+    e.preventDefault(); e.stopPropagation();
+    try { this.el.setPointerCapture(e.pointerId); } catch (_) {}
+    const S = this.S;
+    select(this);
+    const now = performance.now();
+    S.lastActive = S.lastTouch = now;
+    if (S.sleep) { this.wake(); return; }
+    this.interrupt();
+    this.press = { x: e.clientX, y: e.clientY, ox: S.x, oy: S.y, t: now, moved: false, last: { x: e.clientX, y: e.clientY, t: now }, v: { x: 0, y: 0 }, sx: e.clientX };
+    this.press.timer = setTimeout(() => { if (this.press && !this.press.moved) this.petStart(); }, 320);
+  }
+  onMove(e) {
+    const p = this.press, S = this.S;
+    if (!p) return;
+    const now = performance.now(), dt = Math.max(1, now - p.last.t);
+    p.v = { x: (e.clientX - p.last.x) / dt * .6 + p.v.x * .4, y: (e.clientY - p.last.y) / dt * .6 + p.v.y * .4 };
+    if (S.mode === 'pet') {
+      const sdx = e.clientX - p.sx;
+      if (Math.abs(sdx) > 14 * ZOOM) { p.sx = e.clientX; this.petTick(sdx); }
+      S.lastTouch = now;
+      p.last = { x: e.clientX, y: e.clientY, t: now };
+      return;
+    }
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (!p.moved && Math.hypot(dx, dy) > 6) { p.moved = true; clearTimeout(p.timer); this.startDrag(); }
+    if (p.moved) {
+      if (S.heavy) { S.tx = p.ox + dx; S.ty = p.oy + dy; } else { S.x = p.ox + dx; S.y = p.oy + dy; }
+      S.tilt = Math.max(-14, Math.min(14, p.v.x * 9));
+      this.face2(S.x + p.v.x * 10);
+      this.dragMove(p.v);
+    }
+    p.last = { x: e.clientX, y: e.clientY, t: now };
+  }
+  onUp() {
+    const p = this.press, S = this.S;
+    if (!p) return;
+    clearTimeout(p.timer); this.press = null;
+    if (S.mode === 'pet') return this.petEnd();
+    if (p.moved) return this.endDrag(p.v);
+    if (performance.now() - p.t < 320) this.tap();
+  }
+  /* ----- selection & menu ----- */
+  setSelected(on) {
+    this.selected = on;
+    this.el.classList.toggle('selected', on);
+    this.menu.classList.toggle('open', on);
+    if (on) this.renderMenu(); else this.S.lastActive = performance.now();
+  }
+  renderMenu() {
+    if (!this.selected) return;
+    const on = k => Pop.owner === k ? ' on' : '';
+    this.menu.innerHTML =
+      `<button class="item${on('pet')}" data-act="pet" aria-label="换角色">${thumb(PET_SVG[this.A.svg])}<span class="muted">${UI.chevron}</span></button>` +
+      `<span class="sep"></span>` +
+      `<button class="item${on('acc')}" data-act="acc" aria-label="配饰">${this.acc ? thumb(ACC_SVG[this.acc]) + `<span>${this.acc}</span>` : UI.hat + '<span>配饰</span>'}<span class="muted">${UI.chevron}</span></button>` +
+      `<span class="sep"></span>` +
+      `<button class="item icon danger" data-act="del" aria-label="删除">${UI.trash}</button>`;
+    fitThumbs(this.menu);
+    this.placeMenu();
+  }
+  placeMenu() {
+    if (!this.selected) return;
+    const r = this.q('.cardsel').getBoundingClientRect();
+    const mw = this.menu.offsetWidth;
+    this.menu.style.left = Math.max(8, Math.min(innerWidth - mw - 8, r.left + r.width / 2 - mw / 2)) + 'px';
+    this.menu.style.top = Math.max(8, r.top - 16 - 44) + 'px';
+    Pop.reposition();
+  }
+  onMenu(e) {
+    const b = e.target.closest('[data-act]');
+    if (!b) return;
+    const act = b.dataset.act;
+    if (act === 'del') return this.destroy();
+    if (Pop.owner === act) { Pop.close(); return; }
+    const anchor = () => this.menu.querySelector(`[data-act="${act}"]`);
+    const close = () => this.renderMenu();
+    const bind = pick => c => {
+      fitThumbs(c);
+      c.querySelector('.pickgrid').addEventListener('click', ev => {
+        const btn = ev.target.closest('[data-v]');
+        if (!btn) return;
+        Pop.close();
+        pick(btn.dataset.v);
+      });
+    };
+    if (act === 'pet') {
+      Pop.open('pet', anchor,
+        `<div class="pophead"><b>换角色</b><span>一页只养一只</span></div><div class="pickgrid pets">` +
+        KINDS.map(k => `<button class="${k === this.kind ? 'on' : ''}" data-v="${k}" title="${PET[k].svg}">${thumb(PET_SVG[PET[k].svg])}</button>`).join('') + '</div>',
+        { close, bind: bind(k => k !== this.kind && this.setKind(k)) });
+    } else {
+      Pop.open('acc', anchor,
+        `<div class="pophead"><b>配饰</b><span>每只只能戴一件</span></div><div class="pickgrid">` +
+        `<button class="${this.acc ? '' : 'on'}" data-v="" title="不戴">${UI.none}</button>` +
+        ACCS.map(a => `<button class="${a === this.acc ? 'on' : ''}" data-v="${a}" title="${a}">${thumb(ACC_SVG[a])}</button>`).join('') + '</div>',
+        { close, bind: bind(a => this.setAcc(a || null)) });
+    }
+    this.renderMenu();
+  }
+  /* ----- frame ----- */
+  step(now, dt) {
+    const S = this.S, Z = ZOOM;
+    S.sxV = (S.sxV + (1 - S.sx) * .22) * .72; S.sx += S.sxV * dt;
+    S.syV = (S.syV + (1 - S.sy) * .22) * .72; S.sy += S.syV * dt;
+    S.liftV = (S.liftV + (S.liftT - S.lift) * .25) * .7; S.lift += S.liftV * dt;
+    S.leafV = (S.leafV + (S.leafT - S.leaf) * .12) * .86; S.leaf += S.leafV * dt;
+    S.puffV = (S.puffV + (S.puffT - S.puff) * S.puffK) * (S.puffK < .1 ? .9 : .74); S.puff += S.puffV * dt;
+    S.op += (S.opT - S.op) * Math.min(1, .06 * dt);
+    S.flat += (S.flatT - S.flat) * Math.min(1, .14 * dt);
+    S.st += (S.stT - S.st) * Math.min(1, .16 * dt);
+    if (S.drive === 'spin') S.leaf = Math.sin(now / 55) * 40;
+    if (S.drive === 'crest') S.leaf = -22 + Math.sin(now / 240) * 6;
+    if (S.drive === 'flap') S.leaf = Math.sin(now / 45) * 30;
+    if (S.loop) S.loop(now);
+    if (S.mode === 'drag' && S.heavy && S.tx != null) { const k = Math.min(1, S.heavy * dt); S.x += (S.tx - S.x) * k; S.y += (S.ty - S.y) * k; }
+
+    if (S.move) {
+      const m = S.move, t = Math.min(1, (now - m.t0) / m.dur), e = m.ease(t);
+      S.x = m.x0 + (m.x1 - m.x0) * e; S.y = m.y0 + (m.y1 - m.y0) * e;
+      S.hop = m.hop ? m.hop(t) : 0;
+      if (m.rot) S.rot = m.rot(t);
+      m.tick && m.tick(t);
+      if (t >= 1) { S.move = null; S.hop = 0; m.done(); }
+    }
+    if (S.phys) {
+      const P = S.phys, { W, H } = this.bounds();
+      S.x += S.vx * dt; S.y += S.vy * dt;
+      if (P.roll) S.rot += S.vx * dt / (28 * Z) * 57.3;
+      if (S.x < 0 || S.x > W) { S.x = Math.max(0, Math.min(W, S.x)); S.vx *= -P.e; this.kick(-.7, .5); this.leafKick(25); }
+      if (S.y < 0 || S.y > H) { S.y = Math.max(0, Math.min(H, S.y)); S.vy *= -P.e; this.kick(.5, -.7); this.leafKick(25); }
+      S.vx *= Math.pow(P.f, dt); S.vy *= Math.pow(P.f, dt);
+      if (Math.hypot(S.vx, S.vy) < .4) {
+        S.vx = S.vy = 0; S.phys = null; S.mode = 'idle';
+        S.rot = ((S.rot % 360) + 540) % 360 - 180;
+        this.kick(.7, -.7);
+        if (P.roll) { this.face('dizzy', 800); }
+        else { S.puffK = .04; S.puffT = 1; setTimeout(() => { S.puffK = .2; }, 1500); this.face('rest'); }
+      }
+    }
+    const rotDriven = S.move?.rot || (S.phys && S.phys.roll);
+    if (!rotDriven) { S.rotV = (S.rotV + (0 - S.rot) * .08) * .82; S.rot += S.rotV * dt; }
+
+    if (!this.press && !Pop.owner) this.autoTick(now);
+    if (S.mode !== 'drag' && !S.phys && !S.move?.free) {
+      const { W, H } = this.bounds();
+      S.x = Math.max(0, Math.min(W, S.x)); S.y = Math.max(0, Math.min(H, S.y));
+    }
+
+    const lift = Math.max(0, S.lift);
+    const floaty = this.kind === 'ghost' || this.kind === 'puffer';
+    const bob = floaty && S.mode !== 'drag' ? Math.sin(now / 620) * 2 : 0;
+    this.el.style.width = this.el.style.height = 80 * Z + 'px';
+    this.el.style.transform = `translate(${S.x}px, ${S.y}px)`;
+    this.q('.lift').style.transform = `translateY(${(-9 * lift + S.hop + bob) * Z}px) scale(${1 + .07 * lift}) rotate(${S.tilt * (S.mode === 'pet' ? .6 : 1)}deg)`;
+    const sx = Math.max(.72, Math.min(1.32, S.sx)), sy = Math.max(.72, Math.min(1.32, S.sy));
+    this.q('.squash').style.transform = `scale(${sx * (1 + .38 * S.flat) * (1 - .14 * S.st)}, ${sy * (1 - .42 * S.flat) * (1 + .28 * S.st)})`;
+    this.q('.roll').style.transform = `rotate(${S.rot}deg)`;
+    this.q('.flip').style.transform = S.dir < 0 ? 'scaleX(-1)' : '';
+    this.artEl.style.transform = Math.abs(S.puff - 1) > .002 ? `scale(${S.puff})` : '';
+    this.artEl.style.opacity = S.op.toFixed(3);
+    for (const p of this.springParts) p.el.style.transform = `rotate(${S.leaf * p.g}deg)`;
+    syncTwins(this.F.twins);
+    if (this.acc === '灯泡' && this.accEl) { const b = this.accEl.querySelector('.sway'); if (b) b.style.transform = `rotate(${S.leaf * .35}deg)`; }
+    if (this.kind === 'puffer') this.F.parts('Spike').forEach(el => el.style.transform = `scale(${1 + Math.max(0, S.puff - 1) * 1.1})`);
+    if (this.kind === 'rock') this.F.parts('Moss').forEach(el => el.style.transform = `scale(${1 + S.moss * .04}, ${1 + S.moss * .2})`);
+    const g = this.q('.ground');
+    g.style.opacity = Math.min(1, lift * 1.2 + (floaty ? .35 : 0) + Math.max(0, -S.hop) * .02);
+    Object.assign(g.style, { left: 14 * Z + 'px', top: 66 * Z + 'px', width: 52 * Z + 'px', height: 10 * Z + 'px', filter: `blur(${4 * Z}px)` });
+    g.style.transform = `scale(${1 - .12 * lift - Math.max(0, -S.hop) * .015 + (floaty ? bob * -.03 : 0)})`;
+    this.menu.classList.toggle('away', S.mode === 'drag' || S.mode === 'throw' || S.mode === 'move');
+    if (this.selected) this.placeMenu();
+  }
+}
+const BITES = [{ x: 66, y: 34, r: 8 }, { x: 12, y: 50, r: 8 }, { x: 50, y: 66, r: 7.5 }];
+
+/* ---------- selection ---------- */
+let selected = null;
+function select(p) {
+  if (selected === p) return;
+  Pop.close();
+  if (selected) selected.setSelected(false);
+  selected = p;
+  if (p) p.setSelected(true);
+}
+paper.addEventListener('pointerdown', () => { Pop.close(); select(null); });
+
+/* ---------- hud ---------- */
+const addBtn = document.getElementById('add');
+function syncHud() {
+  addBtn.disabled = !!pet;
+  addBtn.title = pet ? '一页只能养一只宠物' : '';
+}
+addBtn.addEventListener('click', () => {
+  if (pet) return;
+  pet = new Pet(lastKind, lastAcc);
+  pet.enter();
+  select(pet);
+  syncHud();
+});
+document.querySelectorAll('[data-zoom]').forEach(b => b.addEventListener('click', () => {
+  const z = +b.dataset.zoom;
+  document.querySelectorAll('[data-zoom]').forEach(x => x.classList.toggle('on', x === b));
+  if (pet) { const c = pet.center(); ZOOM = z; pet.S.x = c.x - 40 * z; pet.S.y = c.y - 40 * z; }
+  ZOOM = z;
+}));
+document.getElementById('theme').addEventListener('click', e => {
+  const dark = document.body.classList.toggle('dark');
+  e.currentTarget.textContent = dark ? '浅色' : '深色';
+  parent !== window && parent.postMessage({ theme: dark ? 'dark' : 'light' }, '*');
+});
+addEventListener('keydown', e => {
+  if ((e.key === 'Backspace' || e.key === 'Delete') && selected) selected.destroy();
+  if (e.key === 'Escape') { Pop.close(); select(null); }
+});
+addEventListener('resize', () => pet && pet.placeMenu());
+
+/* ---------- frame loop ---------- */
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(32, now - last) / 16.67; last = now;
+  requestAnimationFrame(frame);
+  if (pet && !pet.dead) pet.step(now, dt);
+}
+
+/* ---------- start ---------- */
+if (new URLSearchParams(location.search).has('matrix')) {
+  // anchor check: every pet × every accessory
+  document.getElementById('hud').remove(); document.getElementById('hint').remove();
+  const m = document.createElement('div');
+  m.id = 'matrix';
+  document.body.append(m);
+  m.insertAdjacentHTML('beforeend', '<div></div><div class="lab">无</div>' + ACCS.map(a => `<div class="lab">${a}</div>`).join(''));
+  for (const k of KINDS) {
+    m.insertAdjacentHTML('beforeend', `<div class="lab">${PET[k].svg}</div>`);
+    for (const a of [null, ...ACCS]) {
+      const cell = document.createElement('div'); cell.className = 'cell';
+      const art = document.createElement('div'); art.className = 'art';
+      cell.append(art); m.append(cell);
+      buildArt(art, k); mountAcc(art, k, a);
+    }
+  }
+} else addEventListener('DOMContentLoaded', () => {
+  pet = new Pet('apple', null);
+  syncHud();
+  requestAnimationFrame(frame);
+});
+</script>
+<aside id="panel"></aside>
+<script src="pet-acts.js"></script>
+</body>
+</html>

@@ -1,0 +1,684 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>Smart Widget · Pomodoro</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  /* Peru tokens, resolved from the Figma file */
+  :root {
+    --paper: #f4f4f5;
+    --dot: #d4d4d8;
+    --surface-2: #ffffff;        /* color/surface/secondary */
+    --surface-3: #f4f4f5;        /* color/surface/tertiary */
+    --border-muted: #e4e4e7;     /* color/border/muted */
+    --border-default: #d4d4d8;   /* color/border/default */
+    --raised: #ffffff;           /* color/fill/raised */
+    --label-1: #27272a;          /* color/label/primary */
+    --label-2: #52525c;          /* color/label/secondary */
+    --label-3: #71717b;          /* color/label/tertiary */
+    --fill-3: rgba(24, 24, 27, .1);  /* color/fill/tertiary */
+    --fill-sec: #efefef;         /* color/fill/secondary-solid */
+    --fill-primary: #27272a;     /* color/fill/primary */
+    --on-primary: #ffffff;
+    --success: #00a63e;          /* color/status/success */
+    --done-tint: rgba(220, 252, 231, .5); /* green/100 @ 50% */
+    --danger: #e7000b;
+    --select: #3b82f6;
+    --shadow: 0 3px 8px rgba(16, 24, 40, .10), 0 1px 3px rgba(16, 24, 40, .15);
+    --menu-shadow: 0 2px 8px rgba(16, 24, 40, .12), 0 0 0 .5px rgba(16, 24, 40, .08);
+    --tile: #27272a;             /* color/zinc/800, never flips with theme */
+    --tile-lower: #212124;       /* zinc/800 + zinc-900 @ 40% */
+    --tile-digit: #f4f4f5;
+    --hinge: #09090b;
+  }
+  body.dark {
+    --paper: #18181b;
+    --dot: #3f3f46;
+    --surface-2: #27272a;
+    --surface-3: #3f3f46;
+    --border-muted: #3f3f46;
+    --border-default: #52525c;
+    --raised: #27272a;
+    --label-1: #f4f4f5;
+    --label-2: #9f9fa9;
+    --label-3: #9f9fa9;
+    --fill-3: rgba(255, 255, 255, .12);
+    --fill-sec: #2f2f32;
+    --fill-primary: #f4f4f5;
+    --on-primary: #27272a;
+    --success: #00c950;
+    --done-tint: rgba(0, 201, 80, .14);
+    --danger: #ff6467;
+    --shadow: 0 3px 8px rgba(0, 0, 0, .35), 0 1px 3px rgba(0, 0, 0, .25);
+    --menu-shadow: 0 2px 8px rgba(0, 0, 0, .4), 0 0 0 .5px rgba(255, 255, 255, .08);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; overflow: hidden; font-family: Geist, -apple-system, "SF Pro Text", "PingFang SC", sans-serif; }
+  button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
+
+  #paper {
+    position: fixed; inset: 0;
+    background-color: var(--paper);
+    background-image: radial-gradient(var(--dot) 1px, transparent 1.2px);
+    background-size: 20px 20px;
+    user-select: none; -webkit-user-select: none;
+    transition: background-color .3s;
+  }
+
+  /* ---------- widget ---------- */
+  .widget { position: absolute; width: 300px; }
+  .card {
+    position: relative;
+    display: flex; flex-direction: column; gap: 12px;
+    padding: 15px; border: 1px solid var(--border-muted); border-radius: 28px;
+    background: var(--surface-2); box-shadow: var(--shadow);
+    transition: background-color .3s, border-color .3s;
+  }
+  .stage {
+    position: relative; width: 268px; height: 148px; border-radius: 20px;
+    background: var(--surface-3); overflow: hidden;
+  }
+  .tint { position: absolute; inset: 0; background: var(--done-tint); opacity: 0; transition: opacity .3s; }
+  .widget[data-status="done"] .tint { opacity: 1; }
+
+  /* status row */
+  .status { position: absolute; left: 20px; right: 24px; top: 16px; height: 16px; display: flex; align-items: center; }
+  .ind { position: relative; width: 16px; height: 16px; flex: none; margin-right: 4px; }
+  .led { position: absolute; left: 4px; top: 4px; width: 8px; height: 8px; border-radius: 50%; background: var(--label-3); transition: background-color .3s, transform .3s; }
+  .widget[data-status="running"] .led { background: var(--label-1); }
+  .badge { position: absolute; inset: 0; display: none; }
+  .badge svg { display: block; }
+  .widget[data-status="done"] .led { display: none; }
+  .widget[data-status="done"] .badge { display: block; }
+  .label { font-size: 12px; line-height: 16px; color: var(--label-2); white-space: nowrap; }
+  .widget[data-status="done"] .label { color: var(--label-1); font-weight: 500; }
+  .track { display: none; flex: 1; height: 2px; border-radius: 1px; background: var(--fill-3); overflow: hidden; transform-origin: left center; }
+  .label + .track { margin-left: 8px; }
+  .label.hidden + .track { margin-left: 0; }
+  .widget[data-status="running"] .track, .widget[data-status="paused"] .track { display: block; }
+  .bar { display: block; height: 100%; width: 0; background: var(--label-1); transition: background-color .3s; }
+  .widget[data-status="paused"] .bar { background: var(--label-3); }
+  .hidden { display: none !important; }
+  /* readout */
+  .tile { position: absolute; top: 52px; width: 46px; height: 64px; border-radius: 10px; box-shadow: var(--shadow); perspective: 220px; }
+  .tile .half, .tile .flap { position: absolute; left: 0; width: 46px; height: 32px; overflow: hidden; backface-visibility: hidden; }
+  .tile .top, .tile .ftop { top: 0; border-radius: 10px 10px 0 0; background: var(--tile); }
+  .tile .bot, .tile .fbot { top: 32px; border-radius: 0 0 10px 10px; background: var(--tile-lower); }
+  .tile .ftop { transform-origin: 50% 100%; }
+  .tile .fbot { transform-origin: 50% 0%; }
+  .tile .flap { visibility: hidden; }
+  .tile span {
+    position: absolute; left: 0; width: 46px; text-align: center;
+    font-size: 32px; line-height: 44px; font-weight: 600; color: var(--tile-digit);
+    font-variant-numeric: tabular-nums;
+  }
+  .tile .top span, .tile .ftop span { top: 10px; }
+  .tile .bot span, .tile .fbot span { top: -22px; }
+  .tile .shade { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; }
+  .tile .hinge { position: absolute; left: 0; top: 31px; width: 46px; height: 2px; background: var(--hinge); }
+  .colon { position: absolute; left: 131px; width: 6px; height: 6px; border-radius: 50%; background: var(--label-1); }
+
+  /* controls */
+  .controls { display: flex; align-items: center; height: 48px; margin: 0 1px; }
+  .actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+  .stepper { display: flex; width: 104px; height: 32px; border-radius: 999px; background: var(--fill-3); color: var(--label-1); }
+  .stepper button { flex: 1; display: grid; place-items: center; border-radius: 999px; }
+  .sec { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; background: var(--fill-sec); color: var(--label-1); }
+  .pri { width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; background: var(--fill-primary); color: var(--on-primary); }
+  .controls button { transition: transform .12s ease-out, background-color .3s; }
+  .controls button:active { transform: scale(.94); }
+  .controls svg, .menu svg { display: block; }
+
+  /* selection */
+  .selbox { position: absolute; inset: -8px; border: 1px solid var(--select); pointer-events: none; display: none; }
+  .menu {
+    position: absolute; left: 50%; bottom: calc(100% + 20px); transform: translateX(-50%);
+    display: none; align-items: center; gap: 4px; padding: 4px;
+    background: var(--raised); border: .5px solid var(--border-default); border-radius: 999px;
+    box-shadow: var(--menu-shadow); white-space: nowrap;
+  }
+  .widget.selected .selbox { display: block; }
+  .widget.selected .menu { display: flex; }
+  .menu .item { min-width: 36px; height: 36px; padding: 0 8px; border-radius: 999px; display: grid; place-items: center; font-size: 14px; font-weight: 500; color: var(--label-1); font-variant-numeric: tabular-nums; }
+  .menu .item:hover { background: var(--fill-3); }
+  .menu .item.on { background: var(--fill-3); }
+  .menu .item.icon { padding: 0; width: 36px; }
+  .menu .item.danger { color: var(--danger); }
+  .menu .sep { width: 1px; height: 24px; background: var(--border-default); margin: 0 2px; }
+
+  /* ---------- demo chrome ---------- */
+  #hint { position: fixed; left: 20px; top: 20px; font-size: 13px; line-height: 20px; color: var(--label-2); pointer-events: none; z-index: 10; }
+  #hud, #sounds {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%);
+    display: flex; gap: 6px; align-items: center; padding: 6px;
+    background: var(--raised); border-radius: 999px; box-shadow: var(--menu-shadow);
+    font-size: 13px; color: var(--label-1); z-index: 10;
+  }
+  #sounds { bottom: 76px; }
+  #hud button, #sounds button { height: 32px; padding: 0 12px; border-radius: 999px; white-space: nowrap; }
+  #hud button.on, #sounds button.on { background: var(--fill-3); }
+  #hud .sep, #sounds .sep { width: 1px; height: 20px; background: var(--border-default); }
+  #sounds .cap { padding: 0 6px 0 10px; color: var(--label-3); white-space: nowrap; }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="paper"></div>
+
+<div id="hint">
+  点卡片空白处：选中，上方出现档位 · 复制 · 删除；点纸面取消选中<br>
+  − / +：每次 1 分钟；进行中也能加减，只影响这一次<br>
+  结束 → 00:00 完成态 → 读数翻回设定时长 → ▶ 开始新一轮<br>
+  空格：开始 / 暂停
+</div>
+<div id="sounds">
+  <span class="cap">音色</span>
+  <span id="soundSets" style="display:contents"></span>
+  <span class="sep"></span>
+  <span class="cap">试听</span>
+  <button data-preview="start">开始</button>
+  <button data-preview="countdown">倒数 5 秒</button>
+  <button data-preview="done">结束</button>
+</div>
+<div id="hud">
+  <button data-speed="1" class="on">1×</button>
+  <button data-speed="10">10×</button>
+  <button data-speed="60">60×</button>
+  <span class="sep"></span>
+  <button id="skipEnd">跳到最后 5 秒</button>
+  <span class="sep"></span>
+  <button id="theme">深色</button>
+  <span class="sep"></span>
+  <button id="sound" class="on">音效</button>
+</div>
+
+<template id="tpl">
+  <div class="widget" data-status="idle">
+    <div class="menu"></div>
+    <div class="selbox"></div>
+    <div class="card">
+      <div class="stage">
+        <div class="tint"></div>
+        <div class="status">
+          <span class="ind"><span class="led"></span><span class="badge"></span></span>
+          <span class="label">Ready</span>
+          <span class="track"><i class="bar"></i></span>
+        </div>
+        <div class="tile" style="left:24px"></div>
+        <div class="tile" style="left:76px"></div>
+        <i class="colon" style="top:74px"></i>
+        <i class="colon" style="top:90px"></i>
+        <div class="tile" style="left:146px"></div>
+        <div class="tile" style="left:198px"></div>
+      </div>
+      <div class="controls">
+        <div class="stepper">
+          <button data-act="minus" aria-label="减少时长"></button>
+          <button data-act="plus" aria-label="增加时长"></button>
+        </div>
+        <div class="actions">
+          <button class="sec" data-act="reset" aria-label="重置"></button>
+          <button class="pri" data-act="primary" aria-label="开始"></button>
+        </div>
+      </div>
+    </div>
+  </div>
+</template>
+
+<script>
+const ICON = {
+  play: '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M8 5.6V18.4C8 19.2 8.9 19.7 9.6 19.3L19.6 12.9C20.2 12.5 20.2 11.5 19.6 11.1L9.6 4.7C8.9 4.3 8 4.8 8 5.6Z" fill="currentColor"/></svg>',
+  pause: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M8 19.5V4.5M16 19.5V4.5" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg>',
+  reset: '<svg width="20" height="20" viewBox="0 0 20 20" fill="none"><path d="M1.667 11.667s.1.707 3.03 3.636a7.5 7.5 0 0 0 12.616-3.636M6.667 11.667h-5v5m16.666-8.334s-.1-.707-3.03-3.636A7.5 7.5 0 0 0 2.686 8.333m10.647 0h5v-5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  minus: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M5 12H19" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  plus: '<svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>',
+  check: '<svg width="16" height="16" viewBox="0 0 16 16" fill="none"><rect width="16" height="16" rx="8" style="fill:var(--success)"/><path d="M4.75 8.25L7 10.5L11.25 5.75" stroke="#F4F4F5" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  copy: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M16 16v2.8c0 1.12 0 1.68-.218 2.108a2 2 0 0 1-.874.874C14.48 22 13.92 22 12.8 22H5.2c-1.12 0-1.68 0-2.108-.218a2 2 0 0 1-.874-.874C2 20.48 2 19.92 2 18.8v-7.6c0-1.12 0-1.68.218-2.108a2 2 0 0 1 .874-.874C3.52 8 4.08 8 5.2 8H8m3.2 8h7.6c1.12 0 1.68 0 2.108-.218a2 2 0 0 0 .874-.874C22 14.48 22 13.92 22 12.8V5.2c0-1.12 0-1.68-.218-2.108a2 2 0 0 0-.874-.874C20.48 2 19.92 2 18.8 2h-7.6c-1.12 0-1.68 0-2.108.218a2 2 0 0 0-.874.874C8 3.52 8 4.08 8 5.2v7.6c0 1.12 0 1.68.218 2.108a2 2 0 0 0 .874.874C9.52 16 10.08 16 11.2 16Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  trash: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M9 3h6M3 6h18m-2 0-.701 10.52c-.105 1.578-.158 2.367-.499 2.965a3 3 0 0 1-1.298 1.215c-.62.3-1.41.3-2.993.3h-3.018c-1.582 0-2.373 0-2.993-.3A3 3 0 0 1 6.2 19.485c-.34-.598-.393-1.387-.499-2.966L5 6m5 4.5v5m4-5v5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+};
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const PRESETS = [5, 15, 25, 50];
+const STEP_MS = 60000;
+const MAX_MS = 99 * 60000 + 59000;
+const DONE_HOLD_MS = 1200;
+const COUNTDOWN_SEC = 5;
+
+/* ---------- sound (synthesised, no assets) ---------- */
+const Sound = (() => {
+  let ctx = null, master = null, noise = null;
+  let on = true;
+  let setId = localStorage.getItem('pomodoro.sound') || 'clean';
+
+  function unlock() {
+    if (!ctx) {
+      ctx = new (window.AudioContext || window.webkitAudioContext)();
+      master = ctx.createGain();
+      master.gain.value = .7;
+      master.connect(ctx.destination);
+      noise = ctx.createBuffer(1, Math.round(ctx.sampleRate * .2), ctx.sampleRate);
+      const d = noise.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    }
+    if (ctx.state === 'suspended') return ctx.resume();
+    return Promise.resolve();
+  }
+  const ready = () => on && ctx && ctx.state === 'running';
+
+  /* primitives; `at` is seconds from now */
+  function tone(freq, { at = 0, dur = .18, gain = .12, type = 'sine', attack = .008 } = {}) {
+    const t = ctx.currentTime + at;
+    const o = ctx.createOscillator();
+    o.type = type; o.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + attack);
+    g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(master);
+    o.start(t); o.stop(t + dur + .02);
+  }
+  function sweep(f0, f1, { at = 0, dur = .08, gain = .12 } = {}) {
+    const t = ctx.currentTime + at;
+    const o = ctx.createOscillator();
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + dur * .6);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(.0001, t);
+    g.gain.exponentialRampToValueAtTime(gain, t + .005);
+    g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(master);
+    o.start(t); o.stop(t + dur + .02);
+  }
+  function hit(freq, { at = 0, q = 4, gain = .2, decay = .03 } = {}) {
+    const t = ctx.currentTime + at;
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass'; bp.frequency.value = freq; bp.Q.value = q;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(gain, t);
+    g.gain.exponentialRampToValueAtTime(.0001, t + decay);
+    src.connect(bp).connect(g).connect(master);
+    src.start(t); src.stop(t + decay + .02);
+  }
+  const partials = (freq, at, gain, list) =>
+    list.forEach(([ratio, amp, dur]) => tone(freq * ratio, { at, dur, gain: gain * amp }));
+  const bell = (f, at, g) => partials(f, at, g, [[1, 1, 1.8], [2.01, .3, .9], [3.02, .12, .5], [4.17, .06, .3]]);
+  const marimba = (f, at, g, len = .6) => partials(f, at, g, [[1, 1, len], [3.93, .22, .09], [9.2, .05, .03]]);
+  const woodblock = (f, at, g) => { tone(f, { at, dur: .07, gain: g, attack: .002 }); hit(f * 1.6, { at, q: 6, gain: g * 1.4, decay: .02 }); };
+  const ding = (f, at, g, dur) => partials(f, at, g, [[1, 1, dur], [2.32, .5, dur * .6], [4.25, .25, dur * .4], [6.63, .1, dur * .25]]);
+
+  /* every set exposes the same three moments */
+  const SETS = {
+    clean: {
+      name: '清音',
+      start: () => { tone(523.25, { dur: .16 }); tone(783.99, { at: .09, dur: .28 }); },
+      pip: at => tone(880, { at, dur: .12, gain: .1 }),
+      done: () => { bell(1046.5, 0, .16); bell(1318.5, .2, .14); bell(1568, .4, .13); },
+    },
+    wood: {
+      name: '木质',
+      start: () => { woodblock(620, 0, .22); woodblock(930, .12, .22); },
+      pip: at => woodblock(1050, at, .2),
+      done: () => {
+        for (let i = 0; i < 14; i++) ding(1780, i * .07, .09 * (1 - i / 22), .22);
+        ding(1780, 14 * .07, .1, 1.1);
+      },
+    },
+    digital: {
+      name: '电子',
+      start: () => { tone(2093, { dur: .05, gain: .035, type: 'square', attack: .002 }); tone(2093, { at: .09, dur: .05, gain: .035, type: 'square', attack: .002 }); },
+      pip: at => tone(1046.5, { at, dur: .06, gain: .035, type: 'square', attack: .002 }),
+      done: () => {
+        for (let g = 0; g < 4; g++) [0, .11].forEach(o =>
+          tone(2093, { at: g * .42 + o, dur: .07, gain: .035, type: 'square', attack: .002 }));
+      },
+    },
+    marimba: {
+      name: '马林巴',
+      start: () => { marimba(523.25, 0, .2); marimba(783.99, .11, .2); },
+      pip: at => marimba(659.25, at, .18, .35),
+      done: () => { [523.25, 659.25, 783.99].forEach((f, i) => marimba(f, i * .12, .2)); marimba(1046.5, .36, .22, 1.4); },
+    },
+    drop: {
+      name: '水滴',
+      start: () => { sweep(480, 960, { dur: .1, gain: .14 }); sweep(640, 1280, { at: .11, dur: .12, gain: .14 }); },
+      pip: at => sweep(760, 1520, { at, dur: .07, gain: .13 }),
+      done: () => {
+        [[880, 1760], [1046.5, 2093], [1318.5, 2637]].forEach(([a, b], i) => sweep(a, b, { at: i * .14, dur: .12, gain: .13 }));
+        [659.25, 987.77].forEach(f => tone(f, { at: .42, dur: 1.6, gain: .04, attack: .25 }));
+      },
+    },
+  };
+  const cur = () => SETS[setId] || SETS.clean;
+
+  return {
+    unlock,
+    sets: Object.entries(SETS).map(([id, s]) => ({ id, name: s.name })),
+    get set() { return setId; },
+    set set(id) { setId = id; localStorage.setItem('pomodoro.sound', id); },
+    get on() { return on; }, set on(v) { on = v; },
+    start() { if (ready()) cur().start(); },
+    countdown() { if (ready()) cur().pip(0); },
+    done() { if (ready()) cur().done(); },
+    async preview(moment) {
+      await unlock();
+      const s = cur();
+      if (moment === 'countdown') for (let i = 0; i < COUNTDOWN_SEC; i++) s.pip(i);
+      else s[moment]();
+    },
+  };
+})();
+addEventListener('pointerdown', Sound.unlock, { capture: true });
+addEventListener('keydown', Sound.unlock, { capture: true });
+
+/* ---------- split-flap tile ---------- */
+class Tile {
+  constructor(el) {
+    el.innerHTML =
+      '<div class="half top"><span></span></div>' +
+      '<div class="half bot"><span></span></div>' +
+      '<div class="flap ftop"><span></span><i class="shade"></i></div>' +
+      '<div class="flap fbot"><span></span><i class="shade"></i></div>' +
+      '<div class="hinge"></div>';
+    this.top = el.querySelector('.top span');
+    this.bot = el.querySelector('.bot span');
+    this.ftop = el.querySelector('.ftop');
+    this.fbot = el.querySelector('.fbot');
+    this.v = null;
+    this.anims = null;
+  }
+  set(v, animate = true) {
+    if (v === this.v) return;
+    const old = this.v;
+    this.v = v;
+    if (this.anims) {
+      this.anims.forEach(a => a.cancel());
+      this.anims = null;
+      animate = false;
+    }
+    if (!animate || old === null || reduced) return this.settle();
+    this.top.textContent = v;
+    this.bot.textContent = old;
+    this.ftop.firstChild.textContent = old;
+    this.fbot.firstChild.textContent = v;
+    this.ftop.style.visibility = this.fbot.style.visibility = 'visible';
+    const fall = { duration: 260, easing: 'cubic-bezier(.55,0,.9,.55)', fill: 'forwards' };
+    const land = { duration: 300, delay: 260, easing: 'cubic-bezier(.3,1.4,.55,1)', fill: 'both' };
+    const a = [
+      this.ftop.animate([{ transform: 'rotateX(0deg)' }, { transform: 'rotateX(-90deg)' }], fall),
+      this.ftop.lastChild.animate([{ opacity: 0 }, { opacity: .5 }], fall),
+      this.fbot.animate([{ transform: 'rotateX(90deg)' }, { transform: 'rotateX(0deg)' }], land),
+      this.fbot.lastChild.animate([{ opacity: .45 }, { opacity: 0 }], land),
+    ];
+    a[2].onfinish = () => { this.anims = null; this.settle(); };
+    this.anims = a;
+  }
+  settle() {
+    this.top.textContent = this.bot.textContent = this.v;
+    this.ftop.style.visibility = this.fbot.style.visibility = 'hidden';
+  }
+}
+
+/* ---------- widget ---------- */
+const widgets = [];
+let selected = null;
+
+class Pomodoro {
+  constructor(x, y, from) {
+    this.el = document.getElementById('tpl').content.firstElementChild.cloneNode(true);
+    this.el.style.left = typeof x === 'number' ? x + 'px' : x;
+    this.el.style.top = typeof y === 'number' ? y + 'px' : y;
+    document.getElementById('paper').appendChild(this.el);
+
+    this.durationMin = from ? from.durationMin : 25;
+    this.status = 'idle';      // idle | running | paused | done
+    this.totalMs = 0;
+    this.remainingMs = 0;
+    this.holdZero = false;
+    this.lastCue = Infinity;
+
+    const $ = s => this.el.querySelector(s);
+    this.$ = $;
+    this.tiles = [...this.el.querySelectorAll('.tile')].map(t => new Tile(t));
+    $('.badge').innerHTML = ICON.check;
+    $('[data-act="minus"]').innerHTML = ICON.minus;
+    $('[data-act="plus"]').innerHTML = ICON.plus;
+    $('[data-act="reset"]').innerHTML = ICON.reset;
+
+    this.el.addEventListener('pointerdown', e => {
+      e.stopPropagation();
+      if (e.target.closest('button')) return;
+      select(this);
+    });
+    this.el.addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      const act = b.dataset.act;
+      if (act === 'primary') this.primary();
+      else if (act === 'reset') this.reset();
+      else if (act === 'minus') this.nudge(-1);
+      else if (act === 'plus') this.nudge(1);
+      else if (act === 'preset') this.setPending(+b.dataset.min);
+      else if (act === 'copy') this.duplicate();
+      else if (act === 'delete') this.destroy();
+    });
+
+    widgets.push(this);
+    this.renderDigits(false);
+    this.renderChrome();
+  }
+
+  get configurable() { return this.status === 'idle' || this.status === 'done'; }
+  get active() { return this.status === 'running' || this.status === 'paused'; }
+
+  setPending(min) {
+    if (!this.configurable) return;
+    this.durationMin = Math.max(1, Math.min(99, min));
+    clearTimeout(this.holdTimer);
+    this.holdZero = false;
+    this.status = 'idle';
+    this.renderDigits(false);
+    this.renderChrome();
+  }
+  nudge(dir) {
+    if (!this.active) return this.setPending(this.durationMin + dir);
+    // Adjusts only the session in progress; the preset duration stays as set.
+    if (dir < 0 && this.remainingMs <= STEP_MS) return;
+    const next = Math.min(MAX_MS, this.remainingMs + dir * STEP_MS);
+    this.totalMs += next - this.remainingMs;
+    this.remainingMs = next;
+    this.renderDigits(false);
+    this.renderChrome();
+  }
+
+  primary() {
+    if (this.status === 'running') this.status = 'paused';
+    else if (this.status === 'paused') this.status = 'running';
+    else { this.start(); Sound.start(); }
+    this.renderChrome();
+  }
+  start() {
+    clearTimeout(this.holdTimer);
+    this.holdZero = false;
+    this.totalMs = this.remainingMs = this.durationMin * 60000;
+    this.status = 'running';
+    this.renderDigits(false);
+    const track = this.$('.track');
+    if (!reduced) track.animate([{ transform: 'scaleX(0)' }, { transform: 'scaleX(1)' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+  reset() {
+    this.status = 'idle';
+    this.renderDigits(false);
+    this.renderChrome();
+  }
+  finish() {
+    this.status = 'done';
+    this.remainingMs = 0;
+    this.holdZero = true;
+    this.renderDigits(false);
+    this.renderChrome();
+    this.celebrate();
+    Sound.done();
+    clearTimeout(this.holdTimer);
+    this.holdTimer = setTimeout(() => {
+      if (this.status !== 'done') return;
+      this.holdZero = false;
+      this.renderDigits(true);
+      this.renderChrome();
+    }, reduced ? 0 : DONE_HOLD_MS);
+  }
+  celebrate() {
+    if (reduced) return;
+    this.$('.card').animate(
+      [{ transform: 'scale(1)' }, { transform: 'scale(1.025)', offset: .35 }, { transform: 'scale(.995)', offset: .7 }, { transform: 'scale(1)' }],
+      { duration: 700, easing: 'ease-out' });
+    this.$('.badge').animate(
+      [{ transform: 'scale(0)' }, { transform: 'scale(1.25)', offset: .6 }, { transform: 'scale(1)' }],
+      { duration: 450, easing: 'cubic-bezier(.3,1.2,.5,1)' });
+  }
+
+  tick(dt) {
+    if (this.status !== 'running') return;
+    this.remainingMs -= dt;
+    if (this.remainingMs <= 0) return this.finish();
+    const sec = Math.ceil(this.remainingMs / 1000);
+    if (sec <= COUNTDOWN_SEC && sec < this.lastCue) Sound.countdown();
+    this.lastCue = sec;
+    this.renderDigits(false);
+    this.$('.bar').style.width = (100 * (1 - this.remainingMs / this.totalMs)).toFixed(2) + '%';
+  }
+
+  displaySeconds() {
+    if (this.active) return Math.ceil(this.remainingMs / 1000);
+    if (this.holdZero) return 0;
+    return this.durationMin * 60;
+  }
+  renderDigits(stagger) {
+    const s = this.displaySeconds();
+    const m = Math.min(99, Math.floor(s / 60));
+    const d = [Math.floor(m / 10), m % 10, Math.floor((s % 60) / 10), s % 10].map(String);
+    this.tiles.forEach((t, i) => {
+      if (stagger && !reduced && t.v !== d[i]) setTimeout(() => t.set(d[i]), i * 70);
+      else t.set(d[i]);
+    });
+  }
+
+  renderChrome() {
+    const el = this.el, $ = this.$;
+    el.dataset.status = this.status;
+
+    let label = '';
+    if (this.status === 'idle') label = 'Ready';
+    else if (this.status === 'done') label = 'Done';
+    $('.label').textContent = label;
+    $('.label').classList.toggle('hidden', !label);
+    if (this.active) {
+      $('.bar').style.width = (100 * (1 - this.remainingMs / this.totalMs)).toFixed(2) + '%';
+    }
+
+    $('[data-act="reset"]').classList.toggle('hidden', !this.active);
+    const pri = $('[data-act="primary"]');
+    const running = this.status === 'running';
+    pri.innerHTML = running ? ICON.pause : ICON.play;
+    pri.setAttribute('aria-label', running ? '暂停' : '开始');
+
+    this.renderMenu();
+  }
+
+  renderMenu() {
+    const menu = this.$('.menu');
+    let html = '';
+    if (this.configurable) {
+      html += PRESETS.map(m =>
+        `<button class="item${m === this.durationMin ? ' on' : ''}" data-act="preset" data-min="${m}">${m}</button>`).join('');
+      html += '<span class="sep"></span>';
+    }
+    html += `<button class="item icon" data-act="copy" aria-label="复制">${ICON.copy}</button>`;
+    html += `<button class="item icon danger" data-act="delete" aria-label="删除">${ICON.trash}</button>`;
+    menu.innerHTML = html;
+  }
+
+  duplicate() {
+    const x = this.el.offsetLeft + 32, y = this.el.offsetTop + 300;
+    const copy = new Pomodoro(x, y, this);
+    select(copy);
+  }
+  destroy() {
+    clearTimeout(this.holdTimer);
+    this.el.remove();
+    widgets.splice(widgets.indexOf(this), 1);
+    if (selected === this) selected = null;
+  }
+}
+
+function select(w) {
+  if (selected && selected !== w) selected.el.classList.remove('selected');
+  selected = w;
+  if (w) w.el.classList.add('selected');
+}
+
+document.getElementById('paper').addEventListener('pointerdown', () => select(null));
+
+/* ---------- clock ---------- */
+let speed = 1;
+let last = performance.now();
+function loop(now) {
+  const dt = (now - last) * speed;
+  last = now;
+  for (const w of [...widgets]) w.tick(dt);
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* ---------- demo chrome ---------- */
+document.querySelectorAll('#hud [data-speed]').forEach(b => b.addEventListener('click', () => {
+  speed = +b.dataset.speed;
+  document.querySelectorAll('#hud [data-speed]').forEach(x => x.classList.toggle('on', x === b));
+}));
+document.getElementById('skipEnd').addEventListener('click', () => {
+  for (const w of widgets) if (w.status === 'running' || w.status === 'paused') {
+    w.remainingMs = Math.min(w.remainingMs, COUNTDOWN_SEC * 1000);
+    w.renderDigits(false);
+  }
+});
+document.getElementById('theme').addEventListener('click', e => {
+  const dark = document.body.classList.toggle('dark');
+  e.currentTarget.textContent = dark ? '浅色' : '深色';
+});
+const setsEl = document.getElementById('soundSets');
+setsEl.innerHTML = Sound.sets.map(s =>
+  `<button data-set="${s.id}" class="${s.id === Sound.set ? 'on' : ''}">${s.name}</button>`).join('');
+setsEl.addEventListener('click', e => {
+  const b = e.target.closest('[data-set]');
+  if (!b) return;
+  Sound.set = b.dataset.set;
+  setsEl.querySelectorAll('[data-set]').forEach(x => x.classList.toggle('on', x === b));
+  Sound.preview('done');
+});
+document.querySelectorAll('[data-preview]').forEach(b =>
+  b.addEventListener('click', () => Sound.preview(b.dataset.preview)));
+document.getElementById('sound').addEventListener('click', e => {
+  Sound.on = !Sound.on;
+  e.currentTarget.classList.toggle('on', Sound.on);
+});
+addEventListener('keydown', e => {
+  if (e.code !== 'Space') return;
+  e.preventDefault();
+  const w = selected || widgets[0];
+  if (w) w.primary();
+});
+
+new Pomodoro('calc(50% - 150px)', 'calc(50% - 121px)');
+</script>
+</body>
+</html>

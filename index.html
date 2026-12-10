@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>Smart Widget</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet" />
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #f4f4f5; font-family: Geist, -apple-system, "SF Pro Text", "PingFang SC", sans-serif; }
+  iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; visibility: hidden; }
+  iframe.on { visibility: visible; }
+
+  #switch {
+    position: fixed; left: 50%; top: 16px; transform: translateX(-50%); z-index: 10;
+    display: flex; gap: 2px; padding: 4px; border-radius: 999px;
+    background: rgba(228, 228, 231, .8); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+    box-shadow: 0 2px 8px rgba(16, 24, 40, .12), 0 0 0 .5px rgba(16, 24, 40, .08);
+    transition: background-color .3s;
+  }
+  #switch button {
+    position: relative; z-index: 1; height: 32px; padding: 0 14px; border: 0; border-radius: 999px; background: none;
+    font: inherit; font-size: 13px; font-weight: 500; color: #71717b; cursor: pointer; white-space: nowrap;
+    transition: color .2s;
+  }
+  #switch button.on { color: #27272a; }
+  #switch .thumb {
+    position: absolute; top: 4px; height: 32px; border-radius: 999px; background: #fff;
+    box-shadow: 0 1px 3px rgba(16, 24, 40, .12);
+    transition: left .28s cubic-bezier(.3, 1.2, .5, 1), width .28s cubic-bezier(.3, 1.2, .5, 1), background-color .3s;
+  }
+  #switch.dark { background: rgba(39, 39, 42, .8); box-shadow: 0 2px 8px rgba(0, 0, 0, .4), 0 0 0 .5px rgba(255, 255, 255, .08); }
+  #switch.dark button { color: #9f9fa9; }
+  #switch.dark button.on { color: #f4f4f5; }
+  #switch.dark .thumb { background: #3f3f46; }
+  @media (prefers-reduced-motion: reduce) { #switch .thumb { transition: none; } }
+</style>
+</head>
+<body>
+<iframe id="f-pomodoro" src="pomodoro.html" title="番茄钟"></iframe>
+<iframe id="f-countdown" src="countdown.html" title="考试倒计时"></iframe>
+<iframe id="f-pet" src="pet.html" title="宠物"></iframe>
+
+<nav id="switch">
+  <span class="thumb"></span>
+  <button data-w="pomodoro">🍅 番茄钟</button>
+  <button data-w="countdown">⏳ 考试倒计时</button>
+  <button data-w="pet">🐾 宠物</button>
+</nav>
+
+<script>
+const sw = document.getElementById('switch');
+const thumb = sw.querySelector('.thumb');
+const theme = { pomodoro: 'light', countdown: 'light', pet: 'light' };
+let current = null;
+
+function show(id) {
+  current = id;
+  document.querySelectorAll('iframe').forEach(f => f.classList.toggle('on', f.id === 'f-' + id));
+  sw.querySelectorAll('button').forEach(b => {
+    const on = b.dataset.w === id;
+    b.classList.toggle('on', on);
+    if (on) { thumb.style.left = b.offsetLeft + 'px'; thumb.style.width = b.offsetWidth + 'px'; }
+  });
+  sw.classList.toggle('dark', theme[id] === 'dark');
+  history.replaceState(null, '', '#' + id);
+  document.getElementById('f-' + id).contentWindow.focus();
+}
+sw.addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (b) show(b.dataset.w); });
+
+/* follow each demo's light/dark toggle so the switch stays legible */
+addEventListener('message', e => {
+  const id = [...document.querySelectorAll('iframe')].find(f => f.contentWindow === e.source)?.id.slice(2);
+  if (!id || !e.data?.theme) return;
+  theme[id] = e.data.theme;
+  if (id === current) sw.classList.toggle('dark', theme[id] === 'dark');
+});
+/* pomodoro.html doesn't post its theme; read it directly when served from the same origin */
+document.getElementById('f-pomodoro').addEventListener('load', e => {
+  try {
+    const body = e.target.contentDocument.body;
+    const sync = () => {
+      theme.pomodoro = body.classList.contains('dark') ? 'dark' : 'light';
+      if (current === 'pomodoro') sw.classList.toggle('dark', theme.pomodoro === 'dark');
+    };
+    new MutationObserver(sync).observe(body, { attributes: true, attributeFilter: ['class'] });
+    sync();
+  } catch { /* file:// frames are cross-origin */ }
+});
+
+document.fonts.ready.then(() => {
+  const h = location.hash.slice(1);
+  show(['pomodoro', 'pet'].includes(h) ? h : 'countdown');
+});
+</script>
+</body>
+</html>
