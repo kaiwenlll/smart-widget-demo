@@ -153,7 +153,8 @@ window.I18N_EN = {
         box-shadow: 0 0 0 .5px rgba(16, 24, 40, .1); font: 500 12px/1 Geist, -apple-system, "SF Pro Text", "PingFang SC", sans-serif; }
       #lang-pill button { height: 26px; min-width: 34px; padding: 0 10px; border: 0; border-radius: 999px; background: none; font: inherit;
         color: #8e8e98; cursor: pointer; transition: color .2s, background-color .2s; }
-      #lang-pill button.on { background: #fff; color: #27272a; box-shadow: 0 1px 3px rgba(16, 24, 40, .14); }`;
+      #lang-pill button.on { background: #fff; color: #27272a; box-shadow: 0 1px 3px rgba(16, 24, 40, .14); }
+      @media (max-width: 1000px) { #lang-pill { bottom: 128px; } }`;
     document.head.appendChild(css);
     pill = document.createElement('div');
     pill.id = 'lang-pill';
