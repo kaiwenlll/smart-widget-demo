@@ -168,12 +168,25 @@ function makeCtx(p, ok, opts) {
     hide: names => names.forEach(n => p.F.parts(n).forEach(e => { e.setAttribute('data-hide', ''); e.style.transition = 'opacity .25s'; e.style.opacity = 0; })),
     show: () => p.F.svg.querySelectorAll('[data-hide]').forEach(e => { e.style.opacity = ''; e.removeAttribute('data-hide'); }),
     // eyes glance towards a page point, staying inside the eye socket
-    look: (px, py, m = 1.7) => p.F.eyes.forEach((e, i) => {
-      const ec = p.F.eyeC[i] || p.F.eyeC[0], q = p.pt(ec.x, ec.y);
-      const dx = px - q.x, dy = py - q.y, d = Math.hypot(dx, dy) || 1;
-      e.style.translate = `${(dx / d * m * S.dir).toFixed(2)}px ${(dy / d * m).toFixed(2)}px`;
-    }),
-    lookOff: () => p.F.eyes.forEach(e => e.style.translate = ''),
+    look: (px, py, m = 1.7) => {
+      if (p.A.googly) {
+        // googly pupils roll towards the point instead of the whole eye shifting
+        p.gaze = p.F.eyes.map(e => {
+          const b = p.F.box(e), q = p.pt(b.x, b.y), dx = px - q.x, dy = py - q.y, d = Math.hypot(dx, dy) || 1;
+          return [dx / d * S.dir, dy / d];
+        });
+        return;
+      }
+      p.F.eyes.forEach((e, i) => {
+        const ec = p.F.eyeC[i] || p.F.eyeC[0], q = p.pt(ec.x, ec.y);
+        const dx = px - q.x, dy = py - q.y, d = Math.hypot(dx, dy) || 1;
+        e.style.translate = `${(dx / d * m * S.dir).toFixed(2)}px ${(dy / d * m).toFixed(2)}px`;
+      });
+    },
+    lookOff: () => { p.gaze = null; p.F.eyes.forEach(e => e.style.translate = ''); },
+    // googly helpers: set both pupils to a direction (unit circle), or spin them for ms
+    gaze: (x, y) => { p.gaze = x == null ? null : [[x, y], [x, y]]; },
+    spin: ms => { p.eyeSpin = performance.now() + ms; },
     get pen() {
       if (!pen) { pen = makePen(); keep(() => pen && pen.hide()); }
       return pen;
@@ -1580,195 +1593,311 @@ ACT.bird = {
   },
 };
 
-ACT.ghost = {
+/* 冰块: a jelly ice bar. Everything is squash and wobble; the googly pupils do the acting. */
+const ICE = {
+  body: '#9AD8F5', water: '#c9ecfc',
+  // a white frost skin over the body, kept until the returned remover runs
+  frost(c) {
+    const o = c.over('');
+    const b = c.parts('Body')[0];
+    if (b) { const f = b.cloneNode(); Object.assign(f.style, { opacity: '' }); f.removeAttribute('data-part'); f.setAttribute('fill', '#fff'); f.setAttribute('stroke', 'none'); f.setAttribute('opacity', '.55'); o.appendChild(f); }
+    o.insertAdjacentHTML('beforeend', [[30, 20, 2.6], [50, 52, 2.2], [28, 58, 1.8], [52, 18, 1.6]].map(([x, y, r]) =>
+      `<path d="M${x} ${y - r}V${y + r}M${x - r * .87} ${y - r / 2}L${x + r * .87} ${y + r / 2}M${x - r * .87} ${y + r / 2}L${x + r * .87} ${y - r / 2}" stroke="#7dd3fc" stroke-width=".9" stroke-linecap="round"/>`).join(''));
+    o.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 700, fill: 'forwards' });
+    c.p.cleanups.push(() => o.remove());
+    return () => fadeOut(o, 500);
+  },
+  // a puddle on the paper under the pet; grow → fn(t) in 0..1
+  puddle(c) {
+    const [bx, by] = c.base, q = c.P(bx, by);
+    const g = svgEl('g', { transform: `translate(${q.x} ${q.y + 1.5 * c.Z}) scale(${c.Z})` });
+    const e = svgEl('path', { d: 'M-26 0C-26-4 -13-5 0-5S26-4 26 0 13 5 0 5-26 4-26 0Z', fill: ICE.water, stroke: INK, 'stroke-width': 1.6 });
+    g.appendChild(e); inkLayer.appendChild(g);
+    c.p.cleanups.push(() => g.isConnected && fadeOut(g, 300));
+    const set = k => e.setAttribute('transform', `scale(${Math.max(.01, k)}, ${Math.max(.01, .5 + k * .5)})`);
+    set(0);
+    return { g, set };
+  },
+  // a short wobble of the page position, so the pupils rattle from real inertia
+  async rattle(c, ms = 900, amp = 3, hz = 22) {
+    const S = c.S, x0 = S.x, t0 = performance.now();
+    c.loop(now => { const t = (now - t0) / ms; S.x = x0 + (t < 1 ? Math.sin(t * hz) * amp * c.Z * (1 - t) : 0); });
+    await c.W(ms); c.loop(null); S.x = x0;
+  },
+  async squirmTo(c, q, n = 3, ms = 560) {
+    const S = c.S;
+    await c.T({ ...q, dur: n * ms, ease: t => { const k = t * n, i = Math.min(n - 1, Math.floor(k)); return (i + inOut(Math.min(1, (k - i) * 1.5))) / n; },
+      tick: t => { const f = (t * n) % 1; S.stT = f < .55 ? Math.sin(f / .55 * Math.PI) * .45 : 0; S.flatT = f >= .55 ? Math.sin((f - .55) / .45 * Math.PI) * .3 : 0; } });
+    S.stT = 0; S.flatT = 0; c.kick(.3);
+  },
+  // flat impact on landing: squash hard, spring back with a little jiggle
+  splat(c, k = 1) {
+    c.S.flat = .9 * k; c.S.flatT = 0; c.kick(.5 * k); c.dust(1); c.spin(700 * k);
+  },
+  bubbles(c, n = 6) {
+    const o = c.over('');
+    for (let i = 0; i < n; i++) {
+      const x = rand(29, 51), r = rand(1.2, 2.4), b = svgEl('circle', { cx: x, cy: 64, r, fill: '#e8f7fe', stroke: '#62B5DD', 'stroke-width': 1 });
+      o.appendChild(b);
+      b.animate([{ transform: 'translate(0, 0)', opacity: 0 }, { opacity: 1, offset: .15 }, { transform: `translate(${rand(-3, 3)}px, -46px)`, opacity: 1, offset: .9 }, { transform: `translate(${rand(-3, 3)}px, -50px)`, opacity: 0 }],
+        { duration: rand(1200, 1700), delay: i * 220, easing: 'ease-in', fill: 'both' });
+    }
+    c.p.cleanups.push(() => o.remove());
+    setTimeout(() => o.remove(), n * 220 + 1800);
+  },
+  chill(c, n = 3) {
+    const h = c.p.head();
+    const wisp = FX.wisp.replace(/#a5b4fc/g, '#7dd3fc');
+    for (let i = 0; i < n; i++) setTimeout(() => fx(wisp, h.x - 6 * c.Z + rand(-6, 6) * c.Z, h.y - 6 * c.Z, { dur: 1500, fn: t => ({ x: Math.sin(t * 6 + i) * 4 * c.Z, y: -26 * c.Z * t, s: .6 + t * .5, r: -90 + Math.sin(t * 5) * 20, o: fade(t, .5) }) }), i * 260);
+  },
+  snowfall(c, n = 6) {
+    const q = c.P(40, 30);
+    for (let i = 0; i < n; i++) fx(FX.snow, q.x + rand(-18, 14) * c.Z, q.y + rand(-8, 20) * c.Z, { dur: 900, fn: t => ({ x: rand(-1, 1) * c.Z, y: 30 * c.Z * t * t, r: 120 * t, s: .7, o: 1 - t }) });
+  },
+};
+
+ACT.ice = {
   '出场': {
-    '显形': async c => {
-      await c.A([{ opacity: 0, transform: 'scale(.7, 1.15) translateY(12%)' }, { opacity: .5, transform: 'scale(1.1, .9)', offset: .4 }, { transform: 'scale(.95, 1.06)', offset: .7 }, { opacity: 1, transform: 'none' }], 900);
-      c.sym('swirl');
+    '掉下来': async c => {
+      const S = c.S, home = { x: S.x, y: S.y };
+      S.y = home.y - 260 * c.Z; S.stT = .35;
+      await c.T({ ...home, dur: 520, ease: t => t * t, free: 1 });
+      S.stT = 0; ICE.splat(c, 1.1);
+      await c.W(1300);
     },
-    '穿过来': async c => {
-      await c.A([{ clipPath: 'inset(0 0 0 100%)', opacity: 0 }, { clipPath: 'inset(0 0 0 80%)', opacity: .8, offset: .3 }, { clipPath: 'inset(0 0 0 80%)', offset: .55 }, { clipPath: 'inset(0 0 0 0)', opacity: 1 }], 1400, 'ease-in-out');
-      c.ring(40, 40, 30, { flat: 1, dur: 700 });
+    '滑进来': async c => {
+      const S = c.S, home = { x: S.x, y: S.y };
+      S.x = -90 * c.Z;
+      await ICE.squirmTo(c, home, 4, 480);
+      for (let i = 0; i < 3; i++) { S.sx = 1.08; S.sy = .93; await c.W(160); }
+      c.spin(600); await c.W(700);
     },
   },
   '轻点': {
-    '反吓你': async c => { c.S.puffT = 1.28; c.S.opT = 1; c.mouth(true); c.sym('swirl'); await c.W(600); c.mouth(false); c.S.puffT = 1; },
-    '吓到自己': async c => { c.face('squeeze'); c.S.opT = .18; c.S.puffT = .85; await c.W(1300); c.S.opT = .85; c.S.puffT = 1; c.face('rest'); },
-    '穿透': async c => {
-      c.ring(40, 42, 22, { flat: 1, dur: 800 });
-      c.Af([{ transform: 'none' }, { transform: 'scale(1.06, .95) skewX(4deg)' }, { transform: 'scale(.97, 1.03) skewX(-3deg)' }, { transform: 'none' }], 700);
-      await c.W(800);
+    '捏一下': async c => {
+      c.mouth(true);
+      await c.A([{ transform: 'none' }, { transform: 'scale(1.16, .82)', offset: .15 }, { transform: 'scale(1.14, .84)', offset: .45 }, { transform: 'scale(.96, 1.05)', offset: .75 }, { transform: 'none' }], 1300, 'ease-out');
+      c.mouth(false);
     },
-    '分身': async c => {
-      const L = c.clone(.85), R = c.clone(.85);
-      c.S.opT = 0;
-      const o = { duration: 500, easing: 'cubic-bezier(.3,1.3,.5,1)', fill: 'forwards' }, base = L.style.transform;
-      L.animate([{ transform: base }, { transform: `${base} translateX(${-30 * c.Z}px)` }], o);
-      R.animate([{ transform: base }, { transform: `${base} translateX(${30 * c.Z}px)` }], o);
-      await c.W(1100);
-      L.animate([{ transform: `${base} translateX(${-30 * c.Z}px)` }, { transform: base }], { duration: 450, easing: 'ease-in', fill: 'forwards' });
-      R.animate([{ transform: `${base} translateX(${30 * c.Z}px)` }, { transform: base }], { duration: 450, easing: 'ease-in', fill: 'forwards' });
-      await c.W(450); L.remove(); R.remove(); c.S.op = c.S.opT = .85; c.kick(.6);
+    '眼珠乱转': async c => { c.kick(.5); c.spin(1500); await c.W(1500); c.face('dizzy', 800); await c.W(900); },
+    '弹一弹': async c => {
+      for (const h of [16, 8]) {
+        c.S.stT = .3;
+        await c.T({ dur: 200 + h * 14, hop: t => -h * Math.sin(Math.PI * t) });
+        c.S.stT = 0; ICE.splat(c, h / 18);
+        await c.W(140);
+      }
     },
-    '瞬移': async c => {
-      c.S.opT = 0; await c.W(350);
-      const q = c.p.randomSpot(180); c.S.x = q.x; c.S.y = q.y;
-      c.S.op = 0; c.S.opT = .85; c.sym('swirl'); await c.W(600);
+    '压扁了': async c => {
+      const S = c.S;
+      S.flat = 1; S.flatT = 1; c.face('squeeze'); c.dust(2);
+      await c.W(1500);
+      c.face('rest');
+      const t0 = performance.now();
+      c.loop(now => { S.flatT = Math.max(0, 1 - (now - t0) / 1800); });
+      await c.W(1800); c.loop(null); S.flatT = 0; c.kick(.4);
     },
+    '冒气泡': async c => { ICE.bubbles(c, 7); c.face('happy', 1800); await c.W(2200); },
   },
   '抚摸': {
-    '像雾': async c => {
+    '软塌塌': async c => { c.face('closed'); c.S.flatT = .45; c.loop(now => { c.S.flatT = .42 + Math.sin(now / 500) * .05; }); },
+    '揉面团': async c => {
       c.face('happy');
-      c.every(500, () => c.ring(40 + rand(-8, 8), 40 + rand(-8, 8), 18, { flat: 1, dur: 800, col: '#a5b4fc' }));
-      c.Af([{ transform: 'none' }, { transform: 'skewX(3deg) scale(1.02, .98)' }, { transform: 'skewX(-3deg)' }, { transform: 'none' }], 1600, 'ease-in-out', c.p.animEl, { iterations: Infinity });
+      c.Af([{ transform: 'none' }, { transform: 'skewX(9deg) scale(1.08, .94)' }, { transform: 'none' }, { transform: 'skewX(-9deg) scale(1.08, .94)' }, { transform: 'none' }], 1100, 'ease-in-out', c.p.animEl, { iterations: Infinity });
     },
-    '咯咯笑': async c => { c.face('happy'); c.loop(now => { c.S.tilt = Math.sin(now / 40) * 3; }); c.sym('wave'); c.every(1400, () => c.sym('wave')); },
-    '暖暖的': async c => { c.face('closed'); c.S.opT = 1; c.Af([{ filter: 'none' }, { filter: 'sepia(.4) saturate(2.4) hue-rotate(-40deg) brightness(1.05)' }], 1500, 'ease-out', c.p.artEl, { fill: 'forwards' }); c.p.hearts(); },
+    '化了一点': async c => {
+      c.face('line'); c.S.flatT = .3;
+      const pd = ICE.puddle(c), t0 = performance.now();
+      c.loop(now => { const t = (now - t0) / 1400; pd.set(t < 1 ? ease(t) * .9 : t < 2.4 ? .9 : Math.max(0, .9 - (t - 2.4) * .9)); });
+      await c.W(3600);
+      c.loop(null); pd.g.remove(); c.S.flatT = 0; c.kick(.4); c.face('happy', 900);
+    },
   },
   '拖动 · 甩出': {
-    '残影': async c => {
-      c.S.opT = .6; let last = 0;
-      c.p.dragHook = () => { const now = performance.now(); if (now - last > 70) { last = now; const d = c.clone(.35); d.animate([{ opacity: .35 }, { opacity: 0 }], { duration: 500, fill: 'forwards' }).onfinish = () => d.remove(); } };
-      if (c.sim) await c.holdDemo();
+    '拉长条': async c => {
+      c.S.stT = .9; c.gaze(0, 1); c.mouth(true);
+      c.p.dragHook = v => { c.S.stT = .9 + Math.min(.2, Math.abs(v.y) * .15); };
+      if (c.sim) { await c.holdDemo(); c.S.stT = 0; c.gaze(); c.mouth(false); }
     },
-    '穿墙': async c => {
-      const S = c.S, { W, H } = c.p.bounds(), v = c.v;
-      const d = Math.hypot(v.x, v.y) || 1, ux = v.x / d, uy = v.y / d, horiz = Math.abs(ux) >= Math.abs(uy);
-      const out = horiz ? { x: ux > 0 ? stageW() + 20 : -100 * c.Z, y: S.y + uy * 120 } : { x: S.x + ux * 120, y: uy > 0 ? innerHeight + 20 : -100 * c.Z };
-      S.opT = .5;
-      await c.T({ ...out, dur: 420, ease: t => t * t, mode: 'throw', free: 1 });
+    '啪叽': async c => {
+      c.S.stT = .3;
+      await G.throwTo(c, 240, 480);
+      c.S.stT = 0; ICE.splat(c, 1.2); c.face('squeeze', 600);
+      await c.W(500);
+      for (const h of [8, 4]) { await c.T({ dur: 300, hop: t => -h * Math.sin(Math.PI * t) }); ICE.splat(c, h / 12); }
+      await c.W(500);
+    },
+    '滑出去': async c => {
+      const S = c.S, { W, H } = c.p.bounds();
+      const p0 = await G.throwTo(c, 140, 320);
+      ICE.splat(c, .6);
+      const k = 200 / (Math.hypot(c.v.x, c.v.y) || 1), x = Math.max(0, Math.min(W, p0.x + c.v.x * k)), y = Math.max(0, Math.min(H, p0.y + c.v.y * k * .4));
+      const [bx, by] = c.base, a = c.P(bx, by);
+      c.ink(`M0 0L${(x - p0.x) / c.Z} ${(y - p0.y) / c.Z}`, { w: 1.2, col: '#bae6fd', dur: 1300, life: 1200, at: { x: a.x, y: a.y + 2 * c.Z } });
+      S.flatT = .15;
+      await c.T({ x, y, dur: 1400, ease: t => 1 - Math.pow(1 - t, 3), rot: t => -Math.sign(c.v.x || 1) * 7 * Math.sin(Math.PI * Math.min(1, t * 1.3)) });
+      S.flatT = 0; c.kick(.5);
       await c.W(900);
-      const cy = Math.max(0, Math.min(H, out.y)), cx = Math.max(0, Math.min(W, out.x));
-      const peek = horiz ? { x0: ux > 0 ? stageW() - 20 * c.Z : -60 * c.Z, x: ux > 0 ? W + 38 * c.Z : -38 * c.Z, y: cy }
-        : { y0: uy > 0 ? innerHeight - 20 * c.Z : -60 * c.Z, y: uy > 0 ? H + 34 * c.Z : -34 * c.Z, x: cx };
-      S.x = peek.x0 ?? peek.x; S.y = peek.y0 ?? peek.y; S.opT = .85;
-      await c.T({ x: peek.x, y: peek.y, dur: 500, ease: ease, mode: 'throw', free: 1 });
-      c.sym('swirl'); c.face('happy');
-      await c.W(700);
-      await c.T({ x: Math.max(0, Math.min(W, peek.x + (horiz ? (ux > 0 ? -60 : 60) * c.Z : 0))), y: Math.max(0, Math.min(H, peek.y + (horiz ? 0 : (uy > 0 ? -60 : 60) * c.Z))), dur: 900, mode: 'throw', free: 1 });
-      c.face('rest');
-    },
-    '拉成尾巴': async c => {
-      c.S.opT = .7;
-      c.p.dragHook = v => { const sp = Math.min(1, Math.hypot(v.x, v.y) / 2); c.p.animEl.style.transform = `skewX(${-v.x * 10}deg) scale(${1 + sp * .25}, ${1 - sp * .12})`; c.p.animEl.style.transformOrigin = v.x > 0 ? '100% 50%' : '0% 50%'; };
-      c.p.cleanups.push(() => { c.p.animEl.style.transform = ''; });
-      if (c.sim) { await c.holdDemo(); c.p.animEl.style.transform = ''; }
     },
   },
   '悬停': {
-    '怕笔': async c => {
-      c.penShow(110, 20); await c.penTo(70, 30, 500);
-      c.S.opT = .3; c.face('squeeze');
-      await c.T({ dx: -40, dur: 700, ease: ease });
-      await c.penTo(120, 0, 400); c.S.opT = .85; c.face('rest');
+    '斗鸡眼': async c => {
+      c.penShow(110, 6); c.lookPen();
+      await c.penTo(72, 22, 500);
+      await c.penTo(41, 22, 900);
+      await c.W(1400);
+      await c.penTo(120, 0, 500);
+      c.loop(null); c.lookOff(); c.kick(.3);
     },
-    '吹开': async c => {
-      c.penShow(110, 20); await c.penTo(80, 30, 500);
-      c.S.puffT = 1.15; await c.W(300); c.mouth(true);
-      const q = c.P(56, 46); for (let i = 0; i < 3; i++) fx(FX.wisp, q.x, q.y, { dur: 700, fn: t => ({ x: 30 * c.Z * t, y: (i - 1) * 6 * c.Z * t, s: .7, r: -90, o: 1 - t }) });
-      await c.W(200); await c.penTo(130, 20, 300); c.mouth(false); c.S.puffT = 1; c.face('happy', 700); await c.W(400);
+    '躲笔': async c => {
+      c.penShow(120, 30); c.lookPen();
+      await c.penTo(66, 32, 700);
+      c.p.poseEl.style.transformOrigin = '50% 88%';
+      await c.pose('rotate(-16deg) skewX(8deg)', 380);
+      await c.penTo(58, 28, 500); await c.W(700);
+      await c.penTo(120, 10, 500);
+      await c.pose('none', 500);
+      c.loop(null); c.lookOff();
     },
-    '好奇': async c => {
-      c.penShow(150, 20); await c.penTo(140, 30, 500); await c.W(800);
-      c.S.opT = 1;
-      await c.T({ ...c.toward(c.pen.pos, 50), dur: 1200 });
-      c.S.tilt = 10; c.look(c.pen.pos.x, c.pen.pos.y); await c.W(1000); c.S.tilt = 0;
+    '冻住': async c => {
+      c.penShow(90, -20); c.lookPen();
+      await c.penTo(42, -2, 700); await c.W(500);
+      c.loop(null); c.gaze(0, -.85);
+      const off = ICE.frost(c);
+      c.Af([{ filter: 'none' }, { filter: 'saturate(.5) brightness(1.12)' }], 700, 'ease-out', c.p.artEl, { fill: 'forwards' });
+      await c.W(1600);
+      await c.penTo(120, -10, 400);
+      await ICE.rattle(c, 700, 2.5, 40);
+      off(); c.p.artEl.getAnimations().forEach(a => a.cancel());
+      ICE.snowfall(c); c.gaze(); c.kick(.5);
+      await c.W(700);
     },
   },
   '画 · 戳': {
-    '吸墨水': async c => {
-      c.penShow(30, 40);
-      const g = await c.trace('M24 40C30 34 34 48 40 40S50 46 56 38M28 52Q40 46 52 54', 900, { life: 0 });
+    '戳个坑': async c => {
+      await c.penTap(46, 48); c.penOff();
+      const o = c.over(`<path d="M42.5 47.5Q46 51.5 49.5 47.5" fill="none" stroke="${INK}" stroke-width="1.3" stroke-linecap="round" opacity=".55"/><ellipse cx="46" cy="48.4" rx="3" ry="1.6" fill="#62B5DD" opacity=".5"/>`);
+      c.Af([{ transform: 'none' }, { transform: 'scale(1.04, .97)' }, { transform: 'none' }], 500);
+      await c.W(900);
+      await c.A([{ opacity: 1 }, { opacity: 0 }], 1100, 'ease-in', o, { fill: 'forwards' });
+      o.remove(); c.kick(.2);
+    },
+    '困住墨水': async c => {
+      const d = 'M29 59C32 55 35 63 39 59S46 55 50 61';
+      c.penShow(29, 59);
+      const g = await c.trace(d, 900, { life: 0 });
+      c.penOff(); g.remove();
+      const o = c.over(`<path d="${d}" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>`), l = o.firstChild;
+      l.style.transformBox = 'fill-box'; l.style.transformOrigin = '50% 50%';
+      l.animate([{ transform: 'none' }, { transform: 'translate(2px, -3px) rotate(8deg)' }, { transform: 'translate(-2px, -6px) rotate(-6deg)' }, { transform: 'translate(1px, -9px) rotate(4deg)' }],
+        { duration: 2600, easing: 'ease-in-out', fill: 'forwards' });
+      c.Af([{ transform: 'none' }, { transform: 'scale(1.05, .96)' }, { transform: 'scale(.97, 1.03)' }, { transform: 'none' }], 900, 'ease-in-out', c.p.animEl, { iterations: 3 });
+      c.gaze(0, .7);
+      await c.W(1600);
+      await c.A([{ opacity: 1 }, { opacity: 0 }], 1100, 'ease-in', o, { fill: 'forwards' });
+      o.remove(); c.gaze();
+    },
+    '切两块': async c => {
+      c.penShow(12, 46);
+      await c.trace('M14 46L66 46', 450, { life: 300 });
       c.penOff();
-      g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 700, fill: 'forwards' }).onfinish = () => g.remove();
-      c.Af([{ filter: 'none' }, { filter: 'grayscale(1) brightness(.62)' }], 700, 'ease-in', c.p.artEl, { fill: 'forwards' });
-      await c.W(1200);
-      for (let i = 0; i < 6; i++) { c.S.tilt = i % 2 ? -9 : 9; await c.W(70); }
-      c.S.tilt = 0;
-      c.p.artEl.getAnimations().forEach(a => a.cancel());
-      c.Af([{ filter: 'grayscale(1) brightness(.62)' }, { filter: 'none' }], 300);
-      c.face('happy', 700);
-    },
-    '果冻': async c => {
-      await c.penTap(54, 36); c.penOff();
-      c.over(`<ellipse cx="54" cy="36" rx="4" ry="3" fill="none" stroke="${INK}" stroke-width="1.2" opacity=".4"/>`, 500);
-      await c.A([{ transform: 'none' }, { transform: 'scale(1.12, .88)' }, { transform: 'scale(.92, 1.08)' }, { transform: 'scale(1.05, .96)' }, { transform: 'none' }], 700, 'ease-out');
-    },
-    '换脸': async c => {
-      c.penShow(30, 40);
-      await c.trace('M30 42Q34 38 38 42M44 42Q48 38 52 42', 500, { life: 400, w: 2 });
-      await c.trace('M33 52Q41 59 49 52', 400, { life: 300, w: 2 });
-      c.penOff(); c.face('happy');
-      const o = c.over(`<path d="M33 52Q41 59 49 52" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round"/>`);
-      c.parts('Mouth').forEach(m => m.style.opacity = 0);
-      await c.W(2200); o.remove(); c.parts('Mouth').forEach(m => m.style.opacity = ''); c.face('rest');
+      const a = c.p.artEl, T = a.cloneNode(true), B = a.cloneNode(true), cut = 46 / 80 * 100;
+      T.style.clipPath = `inset(-20% -20% ${100 - cut}% -20%)`; B.style.clipPath = `inset(${cut}% -20% -20% -20%)`;
+      [T, B].forEach(x => c.p.animEl.appendChild(x));
+      a.style.clipPath = 'inset(0 0 100% 0)';
+      c.p.cleanups.push(() => { T.remove(); B.remove(); a.style.clipPath = ''; });
+      const o = { duration: 420, easing: 'cubic-bezier(.3,1.3,.5,1)', fill: 'forwards' };
+      T.animate([{ transform: 'none' }, { transform: 'translate(7%, -9%) rotate(9deg)' }], o);
+      B.animate([{ transform: 'none' }, { transform: 'scale(1.06, .9)', transformOrigin: '50% 82%' }], o);
+      await c.W(1100);
+      T.animate([{ transform: 'translate(7%, -9%) rotate(9deg)' }, { transform: 'none' }], { duration: 520, easing: 'ease-in', fill: 'forwards' });
+      B.animate([{ transform: 'scale(1.06, .9)', transformOrigin: '50% 82%' }, { transform: 'none', transformOrigin: '50% 82%' }], { duration: 520, easing: 'ease-in', fill: 'forwards' });
+      await c.W(540);
+      T.remove(); B.remove(); a.style.clipPath = '';
+      ICE.splat(c, .6); c.face('happy', 900); await c.W(800);
     },
   },
   '离场': {
-    '消散': async c => {
-      for (let i = 0; i < 5; i++) setTimeout(() => { const q = c.P(rand(20, 60), rand(20, 50)); fx(FX.wisp, q.x, q.y, { dur: 1200, fn: t => ({ x: rand(-6, 6) * c.Z * t, y: -34 * c.Z * t, s: .6 + t * .6, o: 1 - t }) }); }, i * 150);
-      await G.fadeAway(c, 1200, 'scale(1.2, 1.3) translateY(-14%)');
+    '化掉': async c => {
+      c.face('closed');
+      const pd = ICE.puddle(c), t0 = performance.now();
+      c.loop(now => pd.set(Math.min(1.2, (now - t0) / 1400 * 1.2)));
+      await c.A([{ transform: 'none' }, { transform: 'scale(1.2, .5)', offset: .5 }, { transform: 'scale(1.3, .02)' }], 1600, 'ease-in', c.p.animEl, { fill: 'forwards' });
+      c.loop(null);
+      for (let i = 0; i < 4; i++) setTimeout(() => { const q = c.P(rand(26, 54), 68); fx(FX.wisp.replace(/#a5b4fc/g, '#bae6fd'), q.x, q.y, { dur: 1100, fn: t => ({ x: rand(-4, 4) * c.Z * t, y: -24 * c.Z * t, s: .5 + t * .5, r: -90, o: 1 - t }) }); }, i * 160);
+      await c.A([{ opacity: 1 }, { opacity: 0 }], 900, 'ease-in', pd.g, { fill: 'forwards' });
     },
-    '钻进纸里': async c => {
-      const g = c.p.q('.ground');
-      await c.A([{ transform: 'none', opacity: 1 }, { transform: 'translateY(30%) scale(.6, .3)', opacity: 0 }], 700, 'ease-in', c.p.animEl, { fill: 'forwards' });
-      g.animate([{ opacity: .6, transform: 'scale(1)' }, { opacity: .6, transform: 'scale(.6)', offset: .6 }, { opacity: 0, transform: 'scale(0)' }], { duration: 900, fill: 'forwards' });
-      await c.W(900);
+    '弹走': async c => {
+      const S = c.S;
+      S.flatT = .8; c.face('squeeze'); await c.W(550);
+      S.flatT = 0; S.flat = -.2; S.stT = .7; c.face('rest'); c.dust(2);
+      await c.T({ x: S.x + rand(-60, 60) * c.Z, y: -140 * c.Z, dur: 520, ease: t => t * t, free: 1, rot: t => 200 * t });
     },
   },
   '走动': {
-    '飘': async c => {
-      const q = c.p.randomSpot(200), x0 = c.S.x, y0 = c.S.y;
-      await c.T({ dur: 2800, ease: t => t, tick: t => { const e = inOut(t); c.S.x = x0 + (q.x - x0) * e + Math.sin(t * Math.PI * 3) * 16 * c.Z; c.S.y = y0 + (q.y - y0) * e; }, rot: t => Math.sin(t * Math.PI * 3) * 8 });
-    },
-    '穿过纸边': async c => {
-      const S = c.S;
-      await c.T({ x: -90 * c.Z, dur: 1200, ease: t => t * t, free: 1 });
-      await c.W(400);
-      S.x = stageW() + 10 * c.Z; S.y = rand(.2, .7) * innerHeight;
-      await c.T({ x: stageW() - 200 * c.Z, dur: 1200, ease: ease, free: 1 });
+    '蠕动': async c => ICE.squirmTo(c, c.p.randomSpot(150), 4),
+    '滑行': async c => {
+      const S = c.S, q = c.p.randomSpot(220), dx = q.x - S.x;
+      S.flatT = .12;
+      await c.T({ ...q, dur: 1500, ease: t => 1 - Math.pow(1 - t, 2.4), rot: t => -Math.sign(dx || 1) * 6 * Math.sin(Math.PI * t) });
+      S.flatT = 0; c.kick(.4); await c.W(600);
     },
   },
   '姿态': {
-    '缩成一团': async c => { c.S.puffT = .8; c.face('closed'); await c.W(2000); },
-    '拉长': async c => { c.S.stT = .6; await c.W(1600); },
-    '倒立': async c => { c.p.poseEl.style.transformOrigin = '50% 50%'; await c.pose('rotate(180deg)', 800, 'ease-in-out'); c.face('happy'); await c.W(2000); await c.pose('none', 800, 'ease-in-out'); },
+    '摊平': async c => { c.S.flatT = .75; c.face('line'); await c.W(2400); c.S.flatT = 0; c.face('rest'); c.kick(.3); },
+    '站直': async c => { c.S.stT = .85; c.gaze(0, -1); await c.W(1900); c.S.stT = 0; c.gaze(); c.kick(.3); },
+    '倒立': async c => {
+      const p = c.p;
+      p.poseEl.style.transformOrigin = '50% 50%';
+      const flip = async (a, b) => { const t0 = performance.now(); c.loop(now => { p.gRot = a + (b - a) * inOut(Math.min(1, (now - t0) / 800)); }); await c.pose(b ? 'rotate(180deg)' : 'none', 800, 'ease-in-out'); c.loop(null); p.gRot = b; };
+      await flip(0, 180);
+      c.face('happy', 1200); await c.W(2000);
+      await flip(180, 0); c.kick(.5);
+    },
   },
   '小动作': {
-    '变透明': async c => { c.S.opT = .2; await c.W(1800); c.S.opT = .85; },
-    '做鬼脸': async c => {
+    '晃眼珠': async c => { await ICE.rattle(c, 1000, 3.5, 24); await c.W(900); },
+    '打冷战': async c => {
       c.face('squeeze');
-      const m = c.p.F.mouths[0] ? c.p.F.box(c.p.F.mouths[0]) : { x: 40, y: 52 };
-      const o = c.over(`<path d="M${m.x - 3} ${m.y + 1}Q${m.x - 3.4} ${m.y + 8} ${m.x} ${m.y + 8} ${m.x + 3.4} ${m.y + 8} ${m.x + 3} ${m.y + 1}Z" fill="#fb7185" stroke="${INK}" stroke-width="1.4" stroke-linejoin="round"/>`);
-      o.firstChild.style.transformBox = 'fill-box'; o.firstChild.style.transformOrigin = '50% 0';
-      o.firstChild.animate([{ transform: 'scaleY(0)' }, { transform: 'scaleY(1)' }], { duration: 200 });
-      await c.W(1300); o.remove(); c.face('rest');
+      for (let i = 0; i < 3; i++) { await ICE.rattle(c, 260, 1.6, 60); await c.W(220); }
+      c.face('rest'); ICE.snowfall(c, 3); await c.W(400);
     },
-    '吹口气': async c => {
-      c.mouth(true);
-      const q = c.P(52, 50); fx(FX.wisp, q.x, q.y, { dur: 1200, fn: t => ({ x: 26 * c.Z * t, y: -8 * c.Z * t, s: .6 + t * .6, r: -60, o: 1 - t }) });
-      await c.W(700); c.mouth(false);
-    },
+    '冒冷气': async c => { ICE.chill(c, 3); c.gaze(0, -.9); await c.W(1800); c.gaze(); },
   },
   '犯困 · 睡觉': {
-    '犯困': async c => { G.sleepy(c); c.S.opT = .5; },
-    '睡觉': async c => { c.S.opT = .3; G.sleep(c); },
-    '惊醒': async c => { c.S.op = c.S.opT = 1; c.S.puffT = 1.2; c.kick(.8); c.sym('ex'); await c.W(400); c.S.puffT = 1; await c.W(600); c.S.opT = .85; },
+    '犯困': async c => { c.S.sleep = 1; c.S.flatT = .25; c.loop(now => { c.S.flatT = .22 + Math.sin(now / 1400) * .06; }); },
+    '睡觉': async c => { c.S.flatT = .55; G.sleep(c, { face: 'rest' }); },
+    '弹回来': async c => {
+      const S = c.S;
+      S.flat = .5; S.flatT = 0; S.stT = .5; c.kick(.9); c.spin(1400); c.sym('ex');
+      await c.W(300); S.stT = 0;
+      await c.W(1300);
+    },
   },
   '对周围': {
     '偷看': async c => {
       const at = c.P(0, 0);
       await c.write(-140, 50, 70, 2000); c.penOff();
-      c.S.opT = .6;
-      await c.T({ x: at.x - 50 * c.Z, y: at.y - 20 * c.Z, dur: 1400 });
-      c.S.tilt = -10; c.look(at.x - 100 * c.Z, at.y + 50 * c.Z); await c.W(1200); c.S.tilt = 0;
-      await c.T({ x: at.x, y: at.y, dur: 1200 }); c.S.opT = .85;
+      await ICE.squirmTo(c, { x: at.x - 50 * c.Z, y: at.y - 10 * c.Z }, 2, 520);
+      c.look(at.x - 100 * c.Z, at.y + 50 * c.Z); c.S.tilt = -8; await c.W(1600);
+      c.S.tilt = 0; c.lookOff();
+      await ICE.squirmTo(c, at, 2, 520);
     },
-    '被吹动': async c => { const fl = c.flipPage(); await c.T({ dx: -40, dy: -10, dur: 800, ease: ease, rot: t => -14 * Math.sin(Math.PI * t) }); await fl; },
-    '更清楚': async c => {
+    '被吹动': async c => {
+      const fl = c.flipPage();
+      c.S.flatT = .12;
+      await c.T({ dx: -60, dy: -6, dur: 1100, ease: t => 1 - Math.pow(1 - t, 3), rot: t => 8 * Math.sin(Math.PI * t) });
+      c.S.flatT = 0; c.kick(.4); await fl;
+    },
+    '结霜': async c => {
       c.night(true); await c.W(300);
-      c.S.opT = 1; c.face('happy', 900);
-      for (let i = 0; i < 2; i++) { const q = c.p.randomSpot(140); await c.T({ ...q, dur: 700, rot: t => Math.sin(t * Math.PI * 2) * 8 }); }
+      const off = ICE.frost(c); c.face('squeeze', 600);
+      for (let i = 0; i < 2; i++) {
+        const q = c.p.randomSpot(120);
+        await c.T({ ...q, dur: 900, ease: t => t, hop: t => -6 * Math.abs(Math.sin(t * Math.PI * 3)) });
+        c.kick(.3);
+      }
+      await c.W(400); off();
     },
   },
 };

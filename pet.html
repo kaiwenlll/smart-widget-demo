@@ -118,7 +118,6 @@
   .pet .ground { position: absolute; border-radius: 50%; background: rgba(24, 24, 27, .22); opacity: 0; pointer-events: none; }
   .pet .cardsel { position: absolute; inset: -8px; border: 1.5px solid var(--select); border-radius: 4px; pointer-events: none; display: none; }
   .pet.selected .cardsel { display: block; }
-  body.dark .pet[data-kind="ghost"] .art { filter: drop-shadow(0 0 6px rgba(199, 210, 254, .55)) drop-shadow(0 0 18px rgba(165, 180, 252, .35)); }
   .fx { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 15; will-change: transform, opacity; }
 
   /* ---------- demo chrome ---------- */
@@ -289,10 +288,11 @@ const PET = {
             spring: [['Wing', ['50% 10%'], [-.8]]],
             at: { crown: [52, 23, 28, 8], note: [27, 44, 13, -12], pen: [60, 19, 24, -40], bow: [9, 51, 15, -15], phones: [41.5, 21, 52, 46],
                   brow: [55, 31, 22, 6], eyes: [56, 39.4, 22, 0], neck: [50, 56, 34, 0], base: [41, 70, 55] } },
-  ghost:  { svg: '小幽灵', move: 'float',
-            spring: [['Arm', ['100% 30%', '0% 30%'], [1, -1]]],
-            at: { crown: [38, 25, 30, -8], note: [52, 32, 12, 10], pen: [68, 48, 28, -70], bow: [44, 10, 15, 18], phones: [39.9, 21, 44, 41.2],
-                  brow: [40, 35, 32, 0], eyes: [40, 43.5, 30, 0], neck: [40, 63.5, 42, 0], base: [40, 68, 48] } },
+  // googly: eyes are an eyeball + loose pupil; the pupils swing with the body instead of blinking
+  ice:    { svg: '冰块',   move: 'squirm', googly: 1,
+            spring: [],
+            at: { crown: [40, 10, 32, 0], note: [52, 52, 12, 8], pen: [60, 26, 26, -60], bow: [28, 13, 15, -18], phones: [40, 10, 33, 36],
+                  brow: [40.5, 24, 30, 0], eyes: [40.5, 32, 28, 0], neck: [40, 52, 34, 0], base: [40, 70, 34] } },
   puffer: { svg: '河豚',   move: 'drift', facing: 1,
             spring: [['Tail', ['100% 50%'], [1]]],
             at: { crown: [41, 22, 32, 0], note: [30, 31, 12, -12], pen: [50, 20, 24, -45], bow: [7, 46, 15, -10], phones: [42.5, 19, 40, 43],
@@ -334,7 +334,14 @@ function buildArt(art, kind) {
   const parts = n => [...s.querySelectorAll(`[data-part="${n}"]`)];
   const eyes = parts('Eye');
   const box = el => { const b = el.getBBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, w: b.width, h: b.height }; };
-  return { svg: s, parts, eyes, twins, eyeC: eyes.map(box).sort((a, b) => a.x - b.x), mouths: [...parts('Mouth'), ...parts('Tooth')], box,
+  // googly pupils: rest offset from the eyeball centre and how far they can roll
+  const pupils = eyes.map(e => {
+    const w = e.querySelector('[data-part="Eye white"]'), p = e.querySelector('[data-part="Pupil"]');
+    if (!w || !p) return null;
+    const a = box(w), b = box(p);
+    return { el: p, rx: b.x - a.x, ry: b.y - a.y, max: a.w / 2 - b.w / 2 - .5, r: a.w / 2, x: b.x - a.x, y: b.y - a.y, vx: 0, vy: 0 };
+  }).filter(Boolean);
+  return { svg: s, parts, eyes, twins, pupils, eyeC: eyes.map(box).sort((a, b) => a.x - b.x), mouths: [...parts('Mouth'), ...parts('Tooth')], box,
            root: s.querySelector('g'), ov: s.querySelector('.ov'), deco: s.querySelector('.deco') };
 }
 
@@ -622,7 +629,8 @@ class Pet {
       this.F.eyes.forEach(e => { e.style.transformOrigin = 'center'; e.style.transition = 'transform .08s'; });
       this.F.parts('Spike').forEach(e => e.style.transformOrigin = '50% 100%');
       this.F.parts('Moss').forEach(e => e.style.transformOrigin = '50% 0%');
-      Object.assign(this.S, { bites: 0, moss: 0, op: kind === 'ghost' ? .85 : 1, opT: kind === 'ghost' ? .85 : 1, dir: 1, mode: 'idle', sleep: 0 });
+      Object.assign(this.S, { bites: 0, moss: 0, op: 1, opT: 1, dir: 1, mode: 'idle', sleep: 0 });
+      this.gaze = null; this.eyeSpin = 0; this.gm = null;
       this.animEl.querySelectorAll('.ovl').forEach(o => o.remove());
       this.flower = false;
       if (kind === 'apple') this.setupBites();
@@ -797,11 +805,14 @@ class Pet {
     F.ov.innerHTML = '';
     F.eyes.forEach(e => { e.style.opacity = ''; e.style.transform = ''; });
     F.mouths.forEach(m => m.style.opacity = '');
+    F.pupils.forEach(p => p.el.style.opacity = '');
     if (kind === 'rest' || (this.A.noBlink && (kind === 'happy' || kind === 'closed'))) return;
-    F.eyes.forEach(e => e.style.opacity = 0);
+    // googly eyes keep the eyeball; the expression is drawn inside it
+    const googly = this.A.googly;
+    if (googly) F.pupils.forEach(p => p.el.style.opacity = 0); else F.eyes.forEach(e => e.style.opacity = 0);
     const n = F.eyeC.length;
     F.ov.innerHTML = F.eyeC.map((c, i) => {
-      const r = Math.max(2.3, c.w * .55);
+      const r = googly ? c.w * .26 : Math.max(2.3, c.w * .55);
       return `<path d="${EYES[kind](c, r, n === 1 || i === 0 ? 1 : -1)}" stroke-width="${kind === 'dizzy' ? 1.4 : 2}"/>`;
     }).join('');
   }
@@ -824,7 +835,7 @@ class Pet {
     F.ov.insertAdjacentHTML('beforeend', `<ellipse class="o" cx="${c.x}" cy="${c.y + .6}" rx="2" ry="2.5" fill="${INK}" stroke="none"/>`);
   }
   blink(slow) {
-    if (this.faceKind !== 'rest' || this.A.noBlink) return;
+    if (this.faceKind !== 'rest' || this.A.noBlink || this.A.googly) return;
     this.F.eyes.forEach(e => { e.style.transition = `transform ${slow ? .32 : .08}s`; e.style.transform = 'scaleY(.12)'; });
     setTimeout(() => this.F.eyes.forEach(e => e.style.transform = ''), slow ? 520 : 110);
   }
@@ -936,7 +947,8 @@ class Pet {
     this.tok = null;
     S.move = null; S.phys = null; S.hop = 0; S.drive = null; S.loop = null; S.tilt = 0;
     S.flatT = 0; S.stT = 0; S.puffK = .2; S.puffT = 1; S.leafT = 0; S.heavy = 0;
-    S.opT = this.kind === 'ghost' ? (document.body.classList.contains('dark') ? 1 : .85) : 1;
+    S.opT = 1;
+    this.gaze = null; this.eyeSpin = 0; this.gRot = 0;
     this.animEl.getAnimations().forEach(a => a.cancel());
     this.artEl.getAnimations({ subtree: true }).forEach(a => a.cancel());
     this.poseEl.getAnimations().forEach(a => a.cancel());
@@ -1103,10 +1115,14 @@ class Pet {
         S.drive = null; this.kick(.6, -.6); S.mode = 'idle';
         return;
       }
-      case 'float': {
-        const p = this.randomSpot(200);
-        await this.tween({ ...p, dur: 2600, hop: t => Math.sin(t * Math.PI * 2) * 4, rot: t => Math.sin(t * Math.PI * 2) * 5 });
-        if (alive()) S.mode = 'idle';
+      case 'squirm': {
+        // inchworm: stretch up, then scrunch forward
+        const p = this.randomSpot(130), n = 3;
+        await this.tween({ ...p, dur: n * 560, ease: t => { const k = t * n, i = Math.min(n - 1, Math.floor(k)); return (i + inOut(Math.min(1, (k - i) * 1.5))) / n; },
+          tick: t => { const f = (t * n) % 1; S.stT = f < .55 ? Math.sin(f / .55 * Math.PI) * .45 : 0; S.flatT = f >= .55 ? Math.sin((f - .55) / .45 * Math.PI) * .3 : 0; } });
+        S.stT = 0; S.flatT = 0;
+        if (!alive()) return;
+        this.kick(.3, -.3); S.mode = 'idle';
         return;
       }
       case 'drift': {
@@ -1271,7 +1287,7 @@ class Pet {
     }
 
     const lift = Math.max(0, S.lift);
-    const floaty = this.kind === 'ghost' || this.kind === 'puffer';
+    const floaty = this.kind === 'puffer';
     const bob = floaty && S.mode !== 'drag' ? Math.sin(now / 620) * 2 : 0;
     this.el.style.width = this.el.style.height = 80 * Z + 'px';
     this.el.style.transform = `translate(${S.x}px, ${S.y}px)`;
@@ -1287,12 +1303,43 @@ class Pet {
     if (this.acc === '灯泡' && this.accEl) { const b = this.accEl.querySelector('.sway'); if (b) b.style.transform = `rotate(${S.leaf * .35}deg)`; }
     if (this.kind === 'puffer') this.F.parts('Spike').forEach(el => el.style.transform = `scale(${1 + Math.max(0, S.puff - 1) * 1.1})`);
     if (this.kind === 'rock') this.F.parts('Moss').forEach(el => el.style.transform = `scale(${1 + S.moss * .04}, ${1 + S.moss * .2})`);
+    if (this.F.pupils.length) this.googly(now, dt);
     const g = this.q('.ground');
     g.style.opacity = Math.min(1, lift * 1.2 + (floaty ? .35 : 0) + Math.max(0, -S.hop) * .02);
     Object.assign(g.style, { left: 14 * Z + 'px', top: 66 * Z + 'px', width: 52 * Z + 'px', height: 10 * Z + 'px', filter: `blur(${4 * Z}px)` });
     g.style.transform = `scale(${1 - .12 * lift - Math.max(0, -S.hop) * .015 + (floaty ? bob * -.03 : 0)})`;
     this.menu.classList.toggle('away', S.mode === 'drag' || S.mode === 'throw' || S.mode === 'move');
     if (this.selected) this.placeMenu();
+  }
+  // loose pupils: inertia from the body's motion, gravity in screen space, a bounce off the eyeball rim
+  googly(now, dt) {
+    const S = this.S, Z = ZOOM, x = S.x / Z, y = S.y / Z + S.hop - 9 * S.lift;
+    const m = this.gm || (this.gm = { x, y, vx: 0, vy: 0 });
+    const vx = (x - m.x) / dt, vy = (y - m.y) / dt;
+    let ax = Math.max(-6, Math.min(6, vx - m.vx)), ay = Math.max(-6, Math.min(6, vy - m.vy));
+    Object.assign(m, { x, y, vx, vy });
+    const th = (S.rot + (this.gRot || 0)) * Math.PI / 180, c = Math.cos(th), s = Math.sin(th);
+    [ax, ay] = [(ax * c + ay * s) * S.dir, -ax * s + ay * c];
+    const gx = s * S.dir, gy = c;
+    const spin = this.eyeSpin > now;
+    this.F.pupils.forEach((p, i) => {
+      let tx = p.rx, ty = p.ry;
+      if (spin) { const a = now / 85 + i * 2.1; tx = Math.cos(a) * p.max; ty = Math.sin(a) * p.max; }
+      else if (this.gaze) { tx = this.gaze[i][0] * p.max; ty = this.gaze[i][1] * p.max; }
+      tx += gx * p.max * .9; ty += (gy - 1) * p.max * .9;
+      if (S.sleep) ty = Math.max(ty, p.max * .8 * gy);
+      const k = spin ? .3 : .07;
+      p.vx = (p.vx + (tx - p.x) * k * dt - ax * .45) * Math.pow(.88, dt);
+      p.vy = (p.vy + (ty - p.y) * k * dt - ay * .45 + S.syV * 2.2) * Math.pow(.88, dt);
+      p.x += p.vx * dt; p.y += p.vy * dt;
+      const d = Math.hypot(p.x, p.y);
+      if (d > p.max) {
+        const nx = p.x / d, ny = p.y / d, vn = p.vx * nx + p.vy * ny;
+        p.x = nx * p.max; p.y = ny * p.max;
+        if (vn > 0) { p.vx -= 1.5 * vn * nx; p.vy -= 1.5 * vn * ny; }
+      }
+      p.el.style.translate = `${(p.x - p.rx).toFixed(2)}px ${(p.y - p.ry).toFixed(2)}px`;
+    });
   }
 }
 const BITES = [{ x: 66, y: 34, r: 8 }, { x: 12, y: 50, r: 8 }, { x: 50, y: 66, r: 7.5 }];
