@@ -575,5 +575,9 @@ Object.assign(window.I18N_EN, {
 "气鼓鼓": "In a huff",
 "被甩到角落，气得鼓成刺球": "Flung into the corner, puffs up into a spiky ball in a huff",
 "Pencil 那几列用模拟笔演示；拖动的第一项是拿在手里的样子。": "The Pencil columns use a simulated pen; the first drag item is how it looks while held.",
-"鼠标当笔：在纸上拖动写字，它有时会跟着笔尖；甩一甩或乱划两下，把它甩到角落": "The mouse is the pen: drag on the paper to write and it sometimes follows the pen tip; shake the mouse or scribble twice to fling it into a corner"
+"鼠标当笔：在纸上拖动写字，它有时会跟着笔尖；甩一甩或乱划两下，把它甩到角落": "The mouse is the pen: drag on the paper to write and it sometimes follows the pen tip; shake the mouse or scribble twice to fling it into a corner",
+"跟着": "Tags along",
+"隔一个身位，呆呆地跟着笔尖走；停笔它也停": "Stays a body-length away and just quietly follows the pen tip; stops when the pen stops",
+"软下来": "Goes soft",
+"摸太久，整个下半身软软地鼓开、晃悠，过一会儿再凝回去": "Stroked too long, its whole lower half goes soft, bulging and wobbling, then firms back up"
 });

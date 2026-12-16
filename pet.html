@@ -467,7 +467,9 @@ const FX = {
     const pad = '<path d="M8 8.2C10.8 8.2 12.6 10.6 12 12.4 11.4 14 9.6 13.4 8 13.4 6.4 13.4 4.6 14 4 12.4 3.4 10.6 5.2 8.2 8 8.2Z"/>';
     return sticker(`<g fill="#fff" stroke="#fff" stroke-width="3">${toes}${pad}</g><g fill="#8a5a3b">${toes}${pad}</g>`, 16, 15);
   },
-  get feather() { return sticker(twice('M2 15C3 8 8 2.5 14.5 1.5 14 7.5 9 13 2 15Z', '#8fb0f2', 1.2) + `<path d="M2.5 14.5 10 6.5" stroke="${INK}" stroke-width="1" stroke-linecap="round"/>`, 16, 16); },
+  featherC: (fill, line) => sticker(`<path d="M2 15C3 8 8 2.5 14.5 1.5 14 7.5 9 13 2 15Z" fill="${fill}" stroke="${line}" stroke-width="1.2" stroke-linejoin="round"/><path d="M2.5 14.5 10 6.5" stroke="${line}" stroke-width="1" stroke-linecap="round"/>`, 16, 16),
+  get feather() { return FX.featherC('#7F9EDB', '#5C7BC7'); },
+  get duckFeather() { return FX.featherC('#FFD54A', '#E8A93A'); },
   get wisp() { return sticker(twice('M2 13C1 7 9 5 10.5 9.5 11.5 12.5 7.5 13.5 6.5 11', 'none', 1.8), 13, 15).replace(/stroke="#27272a"/g, 'stroke="#a5b4fc"'); },
   get snow() { return sticker(twice('M6 1.5V10.5M2.1 3.75 9.9 8.25M2.1 8.25 9.9 3.75', 'none', 1.3), 12, 12).replace(/stroke="#27272a"/g, 'stroke="#7dd3fc"'); },
   confetti: c => sticker(`<rect x="1" y="1" width="7" height="3.4" rx="1.2" fill="${c}" stroke="#fff" stroke-width="1"/>`, 9, 5.4),

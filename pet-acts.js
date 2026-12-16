@@ -619,7 +619,7 @@ ACT.duck = {
   '轻点': {
     '捏一下': async c => {
       c.S.puffT = 1.1; c.p.kick(.3, .1);
-      [0, 1].forEach(i => { const q = c.P(30 + i * 22, 30); fx(FX.feather, q.x, q.y, { dur: 900, fn: t => ({ x: (i ? 1 : -1) * 10 * c.Z * t, y: -8 * c.Z * t + 20 * c.Z * t * t, r: 120 * t, o: fade(t, .5) }) }); });
+      [0, 1].forEach(i => { const q = c.P(30 + i * 22, 30); fx(FX.duckFeather, q.x, q.y, { dur: 900, fn: t => ({ x: (i ? 1 : -1) * 10 * c.Z * t, y: -8 * c.Z * t + 20 * c.Z * t * t, r: 120 * t, o: fade(t, .5) }) }); });
       await c.W(260); c.S.puffT = 1;
       for (let i = 0; i < 4; i++) { c.S.tilt = i % 2 ? -4 : 4; await c.W(70); }
       c.S.tilt = 0;
@@ -757,7 +757,7 @@ ACT.duck = {
       await c.pose(`rotate(${c.S.dir * 18}deg)`, 300);
       c.face('closed');
       for (let i = 0; i < 5; i++) { c.leaf(i % 2 ? 30 : -30); await c.W(160); }
-      const q = c.P(40, 40); fx(FX.feather, q.x, q.y, { dur: 1400, fn: t => ({ x: 10 * c.Z * Math.sin(t * 5), y: 30 * c.Z * t, r: 60 * Math.sin(t * 4), o: fade(t, .6) }) });
+      const q = c.P(40, 40); fx(FX.duckFeather, q.x, q.y, { dur: 1400, fn: t => ({ x: 10 * c.Z * Math.sin(t * 5), y: 30 * c.Z * t, r: 60 * Math.sin(t * 4), o: fade(t, .6) }) });
       await c.pose('none', 300); c.face('rest');
     },
     '扎猛子': async c => {
@@ -1607,6 +1607,37 @@ const ICE = {
     c.p.cleanups.push(() => o.remove());
     return () => fadeOut(o, 500);
   },
+  // soften the lower half: the sides below the eyes bulge out and sag a little; set(k) with k in 0..1
+  soften(c) {
+    const els = ['Body', 'Glow', 'Shade', 'Shine', 'Shine dot', 'Mouth'].flatMap(n => c.parts(n)).filter(e => e.getAttribute('d'));
+    const orig = els.map(e => e.getAttribute('d'));
+    const abs = els.map(e => ICE.absPath(e.getAttribute('d')));
+    const set = k => els.forEach((e, i) => e.setAttribute('d', abs[i].map(([cmd, pts]) => cmd + pts.map(([x, y]) => {
+      const u = Math.max(0, (y - 36) / 34), f = k * Math.pow(u, 1.25);
+      return `${(40 + (x - 40) * (1 + .3 * f)).toFixed(2)} ${(y + 2 * f - 1.5 * k * u * (1 - u)).toFixed(2)}`;
+    }).join(' ')).join('')));
+    const reset = () => els.forEach((e, i) => e.setAttribute('d', orig[i]));
+    c.p.cleanups.push(reset);
+    return { set, reset };
+  },
+  // absolute path → [[cmd, [[x, y]...]]] with H/V folded into L
+  absPath(d) {
+    const tok = d.match(/[A-Za-z]|-?\d*\.?\d+(?:e-?\d+)?/g), out = [];
+    let i = 0, cmd = '', x = 0, y = 0;
+    const num = () => +tok[i++];
+    while (i < tok.length) {
+      if (/[A-Za-z]/.test(tok[i])) cmd = tok[i++];
+      if (cmd === 'Z' || cmd === 'z') { out.push(['Z', []]); continue; }
+      if (cmd === 'H') { x = num(); out.push(['L', [[x, y]]]); continue; }
+      if (cmd === 'V') { y = num(); out.push(['L', [[x, y]]]); continue; }
+      const n = { M: 1, L: 1, C: 3, S: 2, Q: 2, T: 1 }[cmd], pts = [];
+      for (let j = 0; j < n; j++) pts.push([num(), num()]);
+      [x, y] = pts[pts.length - 1];
+      out.push([cmd, pts]);
+      if (cmd === 'M') cmd = 'L';
+    }
+    return out;
+  },
   // a puddle on the paper under the pet; grow → fn(t) in 0..1
   puddle(c) {
     const [bx, by] = c.base, q = c.P(bx, by);
@@ -1705,12 +1736,12 @@ ACT.ice = {
       c.face('happy');
       c.Af([{ transform: 'none' }, { transform: 'skewX(9deg) scale(1.08, .94)' }, { transform: 'none' }, { transform: 'skewX(-9deg) scale(1.08, .94)' }, { transform: 'none' }], 1100, 'ease-in-out', c.p.animEl, { iterations: Infinity });
     },
-    '化了一点': async c => {
-      c.face('line'); c.S.flatT = .3;
-      const pd = ICE.puddle(c), t0 = performance.now();
-      c.loop(now => { const t = (now - t0) / 1400; pd.set(t < 1 ? ease(t) * .9 : t < 2.4 ? .9 : Math.max(0, .9 - (t - 2.4) * .9)); });
-      await c.W(3600);
-      c.loop(null); pd.g.remove(); c.S.flatT = 0; c.kick(.4); c.face('happy', 900);
+    '软下来': async c => {
+      c.face('closed');
+      const sf = ICE.soften(c), t0 = performance.now();
+      c.loop(now => { const t = (now - t0) / 1000; const k = t < 1.1 ? ease(t / 1.1) : t < 3 ? 1 : Math.max(0, 1 - ease((t - 3) / .9)); sf.set(k * (1 + .07 * Math.sin(now / 150) * Math.min(1, t))); });
+      await c.W(4000);
+      c.loop(null); sf.reset(); c.kick(.4); c.face('happy', 900);
     },
   },
   '拖动 · 甩出': {
@@ -2308,40 +2339,30 @@ function followSpot(p, tip, prev) {
   return { i: best, x: tip.x + ox * B - 40 * Z, y: tip.y + oy * B - 40 * Z };
 }
 
-// how each way of moving looks while it trails the pen
-const GAIT = {
-  roll:   { speed: 2.6, f: (c, m) => { c.S.rotFree = 1; c.S.rot += m.vx * m.dt / (28 * c.Z) * 57.3; } },
-  swim:   { speed: 2.0, f: (c, m) => { c.S.tilt = Math.sin(m.phase / (8 * c.Z)) * 7 * m.go; if (m.go > .3 && m.now - (m.rip || 0) > 280) { m.rip = m.now; c.p.ripple(); } } },
-  still:  { speed: .9,  f: (c, m) => { c.S.tilt = Math.sin(m.phase / (5 * c.Z)) * 2.5 * m.go; if (m.go > .5 && m.now - (m.dust || 0) > 900) { m.dust = m.now; c.dust(1); } } },
-  walk:   { speed: 2.2, f: (c, m) => { c.S.hop = -Math.abs(Math.sin(m.phase / (10 * c.Z))) * 1.6 * m.go; c.S.tilt = Math.sin(m.phase / (10 * c.Z)) * 2 * m.go; } },
-  sniff:  { speed: 3.0, f: (c, m) => { c.S.hop = -Math.abs(Math.sin(m.phase / (8 * c.Z))) * 2.4 * m.go; c.S.leaf = Math.sin(m.now / 80) * 26; } },
-  hop:    { speed: 2.6, f: (c, m) => { c.S.hop = -Math.abs(Math.sin(m.phase / (14 * c.Z))) * 8 * m.go; } },
-  squirm: { speed: 1.8, f: (c, m) => { const k = (m.phase / (26 * c.Z)) % 1; c.S.stT = m.go * (k < .55 ? Math.sin(k / .55 * Math.PI) * .4 : 0); c.S.flatT = m.go * (k >= .55 ? Math.sin((k - .55) / .45 * Math.PI) * .28 : 0); } },
-  drift:  { speed: 1.6, f: (c, m) => { c.S.tilt = Math.max(-10, Math.min(10, m.vx * 3)); } },
-};
+// following is plain: glide behind the pen; only a rolling body turns as it goes
+const FOLLOW_SPEED = { roll: 2.4, still: 1.2, squirm: 1.8, drift: 1.8 };
 G.follow = async (c, gait = c.p.A.move) => {
-  const p = c.p, S = c.S, g = GAIT[gait] || GAIT.walk;
+  const p = c.p, S = c.S, speed = FOLLOW_SPEED[gait] || 2.2;
   p.following = true;
-  c.p.cleanups.push(() => { p.following = false; S.rotFree = 0; S.stT = S.flatT = 0; });
-  const m = { vx: 0, vy: 0, phase: 0, go: 0, spot: -1, last: performance.now(), pick: 0 };
+  c.p.cleanups.push(() => { p.following = false; S.rotFree = 0; });
+  const m = { vx: 0, vy: 0, spot: -1, last: performance.now(), pick: 0 };
   let goal = null;
   c.loop(now => {
     const Z = c.Z;
     m.dt = Math.min(2, (now - m.last) / 16.67); m.last = now; m.now = now;
     if (!goal || now - m.pick > 220) { m.pick = now; goal = followSpot(p, PEN, m.spot); m.spot = goal.i; }
     const dx = goal.x - S.x, dy = goal.y - S.y, d = Math.hypot(dx, dy) || 1;
-    const top = g.speed * Z * Math.min(1, d / (60 * Z)), k = 1 - Math.pow(.86, m.dt);
+    const top = speed * Z * Math.min(1, d / (60 * Z)), k = 1 - Math.pow(.86, m.dt);
     m.vx += (dx / d * top - m.vx) * k; m.vy += (dy / d * top - m.vy) * k;
     if (d < 3 * Z) { m.vx *= .7; m.vy *= .7; }
     S.x += m.vx * m.dt; S.y += m.vy * m.dt;
     const sp = Math.hypot(m.vx, m.vy);
-    m.phase += sp * m.dt; m.go += ((sp > .25 * Z ? 1 : 0) - m.go) * .15;
     if (p.A.facing && Math.abs(m.vx) > .4 * Z) S.dir = m.vx < 0 ? -1 : 1;
-    g.f(c, m);
+    if (gait === 'roll') { S.rotFree = 1; S.rot += m.vx * m.dt / (28 * Z) * 57.3; }
     c.look(PEN.x, PEN.y);
   });
   while (p.following && performance.now() - PEN.t < 6000) await c.W(200);
-  c.loop(null); c.lookOff(); p.following = false; S.rotFree = 0; S.hop = 0; S.tilt = 0; S.stT = S.flatT = 0;
+  c.loop(null); c.lookOff(); p.following = false; S.rotFree = 0;
   S.rot = ((S.rot % 360) + 540) % 360 - 180;
 };
 // flung off: out to the corner farthest from the pen, then the pet's own landing
