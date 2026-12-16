@@ -1181,7 +1181,7 @@ class Pet {
     clearTimeout(p.timer); this.press = null;
     if (S.mode === 'pet') return this.petEnd();
     if (p.moved) return this.endDrag(p.v);
-    if (performance.now() - p.t < 320) this.tap();
+    if (performance.now() - p.t < 320) this.tap(p);
   }
   /* ----- selection & menu ----- */
   setSelected(on) {

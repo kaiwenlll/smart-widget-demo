@@ -579,5 +579,10 @@ Object.assign(window.I18N_EN, {
 "跟着": "Tags along",
 "隔一个身位，呆呆地跟着笔尖走；停笔它也停": "Stays a body-length away and just quietly follows the pen tip; stops when the pen stops",
 "软下来": "Goes soft",
-"摸太久，整个下半身软软地鼓开、晃悠，过一会儿再凝回去": "Stroked too long, its whole lower half goes soft, bulging and wobbling, then firms back up"
+"摸太久，整个下半身软软地鼓开、晃悠，过一会儿再凝回去": "Stroked too long, its whole lower half goes soft, bulging and wobbling, then firms back up",
+"点中间：被捏住，腰一下收细成沙漏，两边冒出挤压线，嘴巴变成 o，松开弹回": "Tap the middle: pinched into an hourglass, squeeze marks on both sides, mouth an \"o\", then springs back",
+"变冷饮": "Iced drink",
+"连点几下：变成透明冰块，咕嘟冒气泡，插上吸管、边上挂一片柠檬，像一杯冷饮": "Rapid taps: turns into clear ice, fizzing with bubbles, with a straw and a lemon slice on the rim, like a cold drink",
+"快化了": "Almost melting",
+"摸太久快化了：下半身塌开摊成裙边，额头冒汗，眼睛往下看，过一会儿再凝回去": "Stroked too long and almost melting: the lower half slumps out into a skirt, a sweat drop, eyes looking down, then firms back up"
 });

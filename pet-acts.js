@@ -1607,36 +1607,47 @@ const ICE = {
     c.p.cleanups.push(() => o.remove());
     return () => fadeOut(o, 500);
   },
-  // soften the lower half: the sides below the eyes bulge out and sag a little; set(k) with k in 0..1
-  soften(c) {
-    const els = ['Body', 'Glow', 'Shade', 'Shine', 'Shine dot', 'Mouth'].flatMap(n => c.parts(n)).filter(e => e.getAttribute('d'));
-    const orig = els.map(e => e.getAttribute('d'));
-    const abs = els.map(e => ICE.absPath(e.getAttribute('d')));
-    const set = k => els.forEach((e, i) => e.setAttribute('d', abs[i].map(([cmd, pts]) => cmd + pts.map(([x, y]) => {
-      const u = Math.max(0, (y - 36) / 34), f = k * Math.pow(u, 1.25);
-      return `${(40 + (x - 40) * (1 + .3 * f)).toFixed(2)} ${(y + 2 * f - 1.5 * k * u * (1 - u)).toFixed(2)}`;
-    }).join(' ')).join('')));
-    const reset = () => els.forEach((e, i) => e.setAttribute('d', orig[i]));
+  // morph named parts towards target paths (Figma states); set(k), k may overshoot past 0..1
+  morph(c, map) {
+    const N = 140, host = ICE.host || (ICE.host = document.body.appendChild(svgEl('svg', { width: 0, height: 0, style: 'position:absolute;left:-9px' })));
+    const probe = svgEl('path'); host.appendChild(probe);
+    const sample = d => {
+      probe.setAttribute('d', d);
+      const L = probe.getTotalLength(), closed = /z\s*$/i.test(d), pts = [];
+      for (let i = 0; i < N; i++) { const q = probe.getPointAtLength(L * i / (closed ? N : N - 1)); pts.push([q.x, q.y]); }
+      return { pts, closed };
+    };
+    const items = Object.entries(map).flatMap(([name, d]) => c.parts(name).filter(el => el.getAttribute('d')).map(el => ({ el, d0: el.getAttribute('d'), A: sample(el.getAttribute('d')), B: sample(d) })));
+    probe.remove();
+    const set = k => items.forEach(({ el, A, B }) => el.setAttribute('d', 'M' + A.pts.map(([x, y], i) => `${(x + (B.pts[i][0] - x) * k).toFixed(2)} ${(y + (B.pts[i][1] - y) * k).toFixed(2)}`).join('L') + (A.closed ? 'Z' : '')));
+    const reset = () => items.forEach(({ el, d0 }) => el.setAttribute('d', d0));
     c.p.cleanups.push(reset);
     return { set, reset };
   },
-  // absolute path → [[cmd, [[x, y]...]]] with H/V folded into L
-  absPath(d) {
-    const tok = d.match(/[A-Za-z]|-?\d*\.?\d+(?:e-?\d+)?/g), out = [];
-    let i = 0, cmd = '', x = 0, y = 0;
-    const num = () => +tok[i++];
-    while (i < tok.length) {
-      if (/[A-Za-z]/.test(tok[i])) cmd = tok[i++];
-      if (cmd === 'Z' || cmd === 'z') { out.push(['Z', []]); continue; }
-      if (cmd === 'H') { x = num(); out.push(['L', [[x, y]]]); continue; }
-      if (cmd === 'V') { y = num(); out.push(['L', [[x, y]]]); continue; }
-      const n = { M: 1, L: 1, C: 3, S: 2, Q: 2, T: 1 }[cmd], pts = [];
-      for (let j = 0; j < n; j++) pts.push([num(), num()]);
-      [x, y] = pts[pts.length - 1];
-      out.push([cmd, pts]);
-      if (cmd === 'M') cmd = 'L';
-    }
-    return out;
+  // shift both eyes (svg units) with the morph
+  eyesBy(c, dy) {
+    const eyes = c.parts('Eye');
+    c.p.cleanups.push(() => eyes.forEach(e => { e.style.translate = ''; }));
+    return k => eyes.forEach(e => { e.style.translate = `0px ${(dy * k).toFixed(2)}px`; });
+  },
+  // Figma states, fitted to the current body (x 23–57, y 10–70)
+  PINCH: {
+    Body: 'M34 10H46C53 10 57 14 57 21C57 30 52.5 35 52.5 40C52.5 45 57 50 57 59C57 66 53 70 46 70H34C27 70 23 66 23 59C23 50 27.5 45 27.5 40C27.5 35 23 30 23 21C23 14 27 10 34 10Z',
+    Glow: 'M30 50C31.5 47.5 48.5 47.5 50 50C52 54 52 60 50 63C45 65 35 65 30 63C28 60 28 54 30 50Z',
+    'Top face': 'M28.5 16C31.5 13.5 48.5 13.5 51.5 16C52.5 19 50.5 20.8 47 21.2H33C29.5 20.8 27.5 19 28.5 16Z',
+    Shade: 'M29 65.6C36 67 44 67 51 65.6',
+    Shine: 'M27.4 23C27.2 26.5 27.9 29.5 28.9 31.5',
+    'Shine dot': 'M28.6 58.3C29.3 58.3 29.9 57.7 29.9 57C29.9 56.3 29.3 55.7 28.6 55.7C27.9 55.7 27.3 56.3 27.3 57C27.3 57.7 27.9 58.3 28.6 58.3Z',
+    Mouth: 'M40 36.3C41 36.3 41.9 37.3 41.9 38.5C41.9 39.7 41 40.7 40 40.7C39 40.7 38.1 39.7 38.1 38.5C38.1 37.3 39 36.3 40 36.3',
+  },
+  MELT: {
+    Body: 'M35 14H45C52 14 56 17.5 56.5 24C57 32 57 40 56.5 48C56.4 51 57.5 54 59.5 57C61.5 60.5 64 62.5 64 65.5C64 68.5 60 70 54 70H26C20 70 16 68.5 16 65.5C16 62.5 18.5 60.5 20.5 57C22.5 54 23.6 51 23.5 48C23 40 23 32 23.5 24C24 17.5 28 14 35 14Z',
+    Glow: 'M28 33C28 30 30 28 34 28H46C50 28 52 30 52 33V51C52 54 50 56 46 56H34C30 56 28 54 28 51V33Z',
+    'Top face': 'M30 20C33 17.5 47 17.5 50 20C51 23 49 25 46 25.5H34C31 25 29 23 30 20Z',
+    Shade: 'M20 66.6C32 68.2 48 68.2 60 66.6',
+    Shine: 'M27.6 31C27.1 37 27.1 43 27.6 49',
+    'Shine dot': 'M51.5 32.3C52.2 32.3 52.8 31.7 52.8 31C52.8 30.3 52.2 29.7 51.5 29.7C50.8 29.7 50.2 30.3 50.2 31C50.2 31.7 50.8 32.3 51.5 32.3Z',
+    Mouth: 'M37.5 49.6C39 48.2 41 48.2 42.5 49.6',
   },
   // a puddle on the paper under the pet; grow → fn(t) in 0..1
   puddle(c) {
@@ -1706,9 +1717,18 @@ ACT.ice = {
   },
   '轻点': {
     '捏一下': async c => {
-      c.mouth(true);
-      await c.A([{ transform: 'none' }, { transform: 'scale(1.16, .82)', offset: .15 }, { transform: 'scale(1.14, .84)', offset: .45 }, { transform: 'scale(.96, 1.05)', offset: .75 }, { transform: 'none' }], 1300, 'ease-out');
-      c.mouth(false);
+      const m = ICE.morph(c, ICE.PINCH), eyes = ICE.eyesBy(c, -4.5), mouth = c.parts('Mouth')[0];
+      const sq = c.over(`<path d="M18.5 37L22.5 38.8M18.5 43L22.5 41.2M61.5 37L57.5 38.8M61.5 43L57.5 41.2" stroke="${INK}" stroke-width="1.8" stroke-linecap="round"/>`);
+      sq.style.opacity = 0;
+      const t0 = performance.now(), hold = 900, back = 650;
+      c.loop(now => {
+        const t = now - t0;
+        const k = t < 140 ? ease(t / 140) : t < hold ? 1 + Math.sin((t - 140) / 60) * .04 * (1 - (t - 140) / (hold - 140)) : t < hold + back ? (u => Math.cos(u * Math.PI * 1.5) * (1 - u))((t - hold) / back) : 0;
+        m.set(k); eyes(Math.max(0, k)); sq.style.opacity = Math.max(0, Math.min(1, k * 1.4));
+        if (mouth) mouth.setAttribute('fill', k > .5 ? INK : 'none');
+      });
+      await c.W(hold + back + 50);
+      c.loop(null); m.reset(); eyes(0); sq.remove(); mouth && mouth.removeAttribute('fill');
     },
     '眼珠乱转': async c => { c.kick(.5); c.spin(1500); await c.W(1500); c.face('dizzy', 800); await c.W(900); },
     '弹一弹': async c => {
@@ -1719,14 +1739,38 @@ ACT.ice = {
         await c.W(140);
       }
     },
-    '压扁了': async c => {
-      const S = c.S;
-      S.flat = 1; S.flatT = 1; c.face('squeeze'); c.dust(2);
-      await c.W(1500);
-      c.face('rest');
-      const t0 = performance.now();
-      c.loop(now => { S.flatT = Math.max(0, 1 - (now - t0) / 1800); });
-      await c.W(1800); c.loop(null); S.flatT = 0; c.kick(.4);
+    '变冷饮': async c => {
+      const parts = n => c.parts(n), tint = [];
+      const paint = (n, prop, v) => parts(n).forEach(e => { e.style.transition = 'fill .5s, stroke .5s, opacity .4s'; e.style[prop] = v; tint.push(e); });
+      const m = ICE.morph(c, { Mouth: 'M35.6 45.4L37.8 44L40 45.4L42.2 44L44.4 45.4' });
+      c.p.cleanups.push(() => tint.forEach(e => { e.style.fill = e.style.stroke = e.style.opacity = ''; }));
+      c.kick(.6); c.spin(900);
+      paint('Body', 'fill', '#E2F3FB'); paint('Glow', 'fill', '#E2F3FB'); paint('Top face', 'fill', '#F6FCFF');
+      paint('Shade', 'stroke', '#9ED2EA'); paint('Shine', 'opacity', 0); paint('Shine dot', 'opacity', 0);
+      m.set(1);
+      const ring = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="#fff" stroke="#8CCBE6" stroke-width="1.2"/>`;
+      const glass = c.over(`<path d="M53 28C53.5 36 53.5 44 53 52" stroke="#9ED2EA" stroke-width="2.2" stroke-linecap="round"/>` +
+        ring(29.2, 57.4, 2.3) + ring(33.9, 61.3, 1.4) + ring(49.2, 53.9, 1.8) + ring(46.7, 60.6, 2.6));
+      const straw = c.over(`<g class="straw"><path d="M45 19 51 5 58 2" stroke="${INK}" stroke-width="6.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` +
+        `<path d="M45 19 51 5 58 2" stroke="#fff" stroke-width="3.8" stroke-linecap="round" stroke-linejoin="round" fill="none"/>` +
+        `<path d="M45 19 51 5 58 2" stroke="#FF8FA3" stroke-width="3.8" stroke-dasharray="2.6 2.6" stroke-linejoin="round" fill="none"/></g>`);
+      const lemon = c.over(`<g class="lemon" style="transform-origin:25px 13px">` +
+        `<circle cx="25" cy="13" r="8.6" fill="#FFE066" stroke="${INK}" stroke-width="1.6"/><circle cx="25" cy="13" r="6.6" fill="#FFF6C2"/>` +
+        [0, 60, 120, 180, 240, 300].map(a => `<path d="M25 13 ${(25 + 6.2 * Math.cos(a * Math.PI / 180)).toFixed(2)} ${(13 + 6.2 * Math.sin(a * Math.PI / 180)).toFixed(2)}" stroke="#F4C430" stroke-width="1" stroke-linecap="round"/>`).join('') +
+        `<circle cx="25" cy="13" r="1" fill="#F4C430"/></g>`);
+      straw.animate([{ transform: 'translate(-3px, -14px)', opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 420, easing: 'cubic-bezier(.3,1.3,.5,1)' });
+      lemon.querySelector('.lemon').animate([{ transform: 'scale(0) rotate(-90deg)' }, { transform: 'none' }], { duration: 480, delay: 160, easing: 'cubic-bezier(.3,1.4,.5,1)', fill: 'backwards' });
+      // fizz: bubbles rise through the glass and pop under the top face
+      c.every(260, () => {
+        const x = 28 + Math.random() * 24, r = .8 + Math.random() * 1.2;
+        const b = svgEl('circle', { cx: x, cy: 63, r, fill: '#fff', stroke: '#8CCBE6', 'stroke-width': 1 });
+        glass.appendChild(b);
+        b.animate([{ transform: 'translateY(0)', opacity: 1 }, { transform: `translate(${(Math.random() - .5) * 4}px, -${38 + Math.random() * 6}px)`, opacity: 1, offset: .9 }, { transform: `translateY(-44px) scale(1.4)`, opacity: 0 }], { duration: 1600 + Math.random() * 700, easing: 'ease-in' }).onfinish = () => b.remove();
+      });
+      await c.W(5200);
+      [straw, lemon].forEach(o => fadeOut(o, 300)); fadeOut(glass, 400);
+      tint.forEach(e => { e.style.fill = e.style.stroke = e.style.opacity = ''; });
+      m.reset(); c.kick(.4); await c.W(500);
     },
     '冒气泡': async c => { ICE.bubbles(c, 7); c.face('happy', 1800); await c.W(2200); },
   },
@@ -1736,12 +1780,21 @@ ACT.ice = {
       c.face('happy');
       c.Af([{ transform: 'none' }, { transform: 'skewX(9deg) scale(1.08, .94)' }, { transform: 'none' }, { transform: 'skewX(-9deg) scale(1.08, .94)' }, { transform: 'none' }], 1100, 'ease-in-out', c.p.animEl, { iterations: Infinity });
     },
-    '软下来': async c => {
-      c.face('closed');
-      const sf = ICE.soften(c), t0 = performance.now();
-      c.loop(now => { const t = (now - t0) / 1000; const k = t < 1.1 ? ease(t / 1.1) : t < 3 ? 1 : Math.max(0, 1 - ease((t - 3) / .9)); sf.set(k * (1 + .07 * Math.sin(now / 150) * Math.min(1, t))); });
-      await c.W(4000);
-      c.loop(null); sf.reset(); c.kick(.4); c.face('happy', 900);
+    '快化了': async c => {
+      const m = ICE.morph(c, ICE.MELT), eyes = ICE.eyesBy(c, 4);
+      const sweat = c.over(`<path d="M61.6 14C60 17 59.3 18.6 59.3 20C59.3 21.7 60.4 22.8 61.8 22.8C63.2 22.8 64.3 21.7 64.3 20C64.3 18.6 63.4 17 61.6 14Z" fill="#BDE8FB" stroke="${INK}" stroke-width="1.6" stroke-linejoin="round"/>`);
+      sweat.style.opacity = 0;
+      c.gaze(0, 1);
+      const t0 = performance.now(), sag = 1300, hold = 2400, back = 900;
+      c.loop(now => {
+        const t = now - t0;
+        const k = t < sag ? inOut(t / sag) : t < sag + hold ? 1 + Math.sin((t - sag) / 170) * .035 : t < sag + hold + back ? 1 - ease((t - sag - hold) / back) : 0;
+        m.set(k); eyes(k);
+        sweat.style.opacity = Math.max(0, Math.min(1, (k - .5) * 2));
+        sweat.style.transform = `translateY(${(Math.max(0, t - sag) / 400 % 1 * 1.5).toFixed(2)}px)`;
+      });
+      await c.W(sag + hold + back + 50);
+      c.loop(null); m.reset(); eyes(0); sweat.remove(); c.gaze(); c.kick(.4); c.face('happy', 900);
     },
   },
   '拖动 · 甩出': {
@@ -2154,10 +2207,17 @@ Object.assign(Pet.prototype, {
     if (selected === this) selected = null;
   },
   destroy() { if (!this.leaving) this.leave(); },
-  tap() {
+  tap(at) {
     const n = this.combo(), need = { rock: 10, dog: 4 }[this.kind] || 3;
     if (n >= need && hasCond(this, '轻点', '连点')) { this.S.taps = []; return this.act('轻点', hasCond(this, '轻点', '连点').title); }
     if (Math.random() < .06 && hasCond(this, '轻点', '彩蛋')) return this.act('轻点', hasCond(this, '轻点', '彩蛋').title);
+    if (this.kind === 'ice' && at) {
+      const lx = (at.x - this.S.x) / ZOOM, ly = (at.y - this.S.y) / ZOOM, mid = lx > 25 && lx < 55 && ly > 30 && ly < 56;
+      if (mid) return this.act('轻点', '捏一下');
+      let t = pickTitle(this, '轻点');
+      for (let i = 0; i < 8 && t === '捏一下'; i++) t = pickTitle(this, '轻点');
+      return this.act('轻点', t);
+    }
     this.act('轻点', pickTitle(this, '轻点'));
   },
   petStart() {
