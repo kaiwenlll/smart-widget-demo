@@ -2219,8 +2219,182 @@ async function runAct(p, fn, opts) {
   S.lastActive = performance.now();
 }
 
+/* ---------- follow the pen: your writing on the paper, the pet tagging along, shaking it off ---------- */
+const FOLLOW = '跟随笔尖';
+// the pen tip in page px, plus the last 0.7s of samples for shake detection
+const PEN = { x: -1e4, y: -1e4, t: -1e9, down: false, hist: [] };
+// written points (page px) the follower keeps clear of
+const INKED = [];
+function penSample(x, y, down) {
+  const now = performance.now();
+  Object.assign(PEN, { x, y, t: now, down });
+  PEN.hist.push({ x, y, t: now });
+  while (PEN.hist.length && now - PEN.hist[0].t > 700) PEN.hist.shift();
+  if (down) { INKED.push({ x, y, t: now }); if (INKED.length > 4000) INKED.splice(0, 1000); }
+  if (pet && pet.following && isShake()) { const v = shakeDir(); PEN.hist.length = 0; pet.shakeOff(v); }
+}
+// straight runs of fast motion; three or more joined by sharp reversals = a shake in the air or a scribble on paper
+function penRuns() {
+  const h = PEN.hist, runs = [];
+  let cur = null;
+  for (let i = 1; i < h.length; i++) {
+    const dx = h[i].x - h[i - 1].x, dy = h[i].y - h[i - 1].y, d = Math.hypot(dx, dy);
+    if (d < .5) continue;
+    if (cur && (dx * cur.dx + dy * cur.dy) / (d * (Math.hypot(cur.dx, cur.dy) || 1)) > -.25) { cur.dx += dx; cur.dy += dy; cur.len += d; cur.t1 = h[i].t; }
+    else runs.push(cur = { dx, dy, len: d, t0: h[i - 1].t, t1: h[i].t });
+  }
+  return runs;
+}
+function isShake() {
+  const runs = penRuns().filter(r => r.len > 60 && r.len / Math.max(16, r.t1 - r.t0) > .7);
+  for (let i = 0, n = 0; i < runs.length; i++) {
+    n = i && runs[i].t0 - runs[i - 1].t1 < 140 ? n + 1 : 1;
+    if (n >= 3) return true;
+  }
+  return false;
+}
+function shakeDir() { const r = penRuns().pop(); const d = r ? Math.hypot(r.dx, r.dy) || 1 : 1; return r ? { x: r.dx / d * 2, y: r.dy / d * 2 } : { x: 2, y: -.5 }; }
+
+// your strokes on the paper (mouse or Pencil; a finger on the paper does nothing)
+let stroke = null;
+paper.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'touch' || e.button > 0) return;
+  try { paper.setPointerCapture(e.pointerId); } catch (_) {}
+  const g = svgEl('path', { d: `M${e.clientX} ${e.clientY}`, fill: 'none', stroke: inkCol(), 'stroke-width': 2.2, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', class: 'writing' });
+  inkLayer.appendChild(g);
+  stroke = { g, d: g.getAttribute('d') };
+  penSample(e.clientX, e.clientY, true);
+  maybeFollow();
+});
+addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch') return;
+  if (stroke) { stroke.d += `L${e.clientX} ${e.clientY}`; stroke.g.setAttribute('d', stroke.d); return penSample(e.clientX, e.clientY, true); }
+  if (e.target.closest && e.target.closest('#paper')) penSample(e.clientX, e.clientY, false);
+});
+const endStroke = () => { stroke = null; PEN.down = false; };
+addEventListener('pointerup', endStroke);
+addEventListener('pointercancel', endStroke);
+
+// starting to write sometimes catches the pet's attention
+function maybeFollow() {
+  const p = pet, now = performance.now();
+  if (!p || p.dead || p.leaving || p.following || p.S.sleep || p.S.mode !== 'idle') return;
+  if (now < (p.followCool || 0) || Math.random() > .5) return;
+  const t = specOf(p.kind).cols[FOLLOW]?.[0];
+  if (t) p.act(FOLLOW, t.title);
+}
+Object.assign(Pet.prototype, {
+  shakeOff(v) {
+    const t = specOf(this.kind).cols[FOLLOW]?.[1];
+    this.following = false;
+    if (t) this.act(FOLLOW, t.title, { v, shaken: 1 });
+  },
+});
+
+// where to wait: about a body-length behind / below the tip, wherever no ink has been written
+function followSpot(p, tip, prev) {
+  const Z = ZOOM, B = 80 * Z, r = .4 * B, { W, H } = p.bounds(), now = performance.now();
+  const spots = [[-.8, 1], [-.15, 1.15], [-1.35, .1], [-.85, -1], [.25, -1.1]];
+  const recent = INKED.filter(q => now - q.t < 90000);
+  const score = ([ox, oy], i) => {
+    const cx = tip.x + ox * B, cy = tip.y + oy * B;
+    let n = recent.reduce((s, q) => s + (Math.abs(q.x - cx) < r && Math.abs(q.y - cy) < r ? 1 : 0), 0);
+    if (cx - 40 * Z < 0 || cx - 40 * Z > W || cy - 40 * Z < 0 || cy - 40 * Z > H) n += 500;
+    return n * 10 + i + (i === prev ? -3 : 0);
+  };
+  let best = 0, bs = Infinity;
+  spots.forEach((s, i) => { const v = score(s, i); if (v < bs) { bs = v; best = i; } });
+  const [ox, oy] = spots[best];
+  return { i: best, x: tip.x + ox * B - 40 * Z, y: tip.y + oy * B - 40 * Z };
+}
+
+// how each way of moving looks while it trails the pen
+const GAIT = {
+  roll:   { speed: 2.6, f: (c, m) => { c.S.rotFree = 1; c.S.rot += m.vx * m.dt / (28 * c.Z) * 57.3; } },
+  swim:   { speed: 2.0, f: (c, m) => { c.S.tilt = Math.sin(m.phase / (8 * c.Z)) * 7 * m.go; if (m.go > .3 && m.now - (m.rip || 0) > 280) { m.rip = m.now; c.p.ripple(); } } },
+  still:  { speed: .9,  f: (c, m) => { c.S.tilt = Math.sin(m.phase / (5 * c.Z)) * 2.5 * m.go; if (m.go > .5 && m.now - (m.dust || 0) > 900) { m.dust = m.now; c.dust(1); } } },
+  walk:   { speed: 2.2, f: (c, m) => { c.S.hop = -Math.abs(Math.sin(m.phase / (10 * c.Z))) * 1.6 * m.go; c.S.tilt = Math.sin(m.phase / (10 * c.Z)) * 2 * m.go; } },
+  sniff:  { speed: 3.0, f: (c, m) => { c.S.hop = -Math.abs(Math.sin(m.phase / (8 * c.Z))) * 2.4 * m.go; c.S.leaf = Math.sin(m.now / 80) * 26; } },
+  hop:    { speed: 2.6, f: (c, m) => { c.S.hop = -Math.abs(Math.sin(m.phase / (14 * c.Z))) * 8 * m.go; } },
+  squirm: { speed: 1.8, f: (c, m) => { const k = (m.phase / (26 * c.Z)) % 1; c.S.stT = m.go * (k < .55 ? Math.sin(k / .55 * Math.PI) * .4 : 0); c.S.flatT = m.go * (k >= .55 ? Math.sin((k - .55) / .45 * Math.PI) * .28 : 0); } },
+  drift:  { speed: 1.6, f: (c, m) => { c.S.tilt = Math.max(-10, Math.min(10, m.vx * 3)); } },
+};
+G.follow = async (c, gait = c.p.A.move) => {
+  const p = c.p, S = c.S, g = GAIT[gait] || GAIT.walk;
+  p.following = true;
+  c.p.cleanups.push(() => { p.following = false; S.rotFree = 0; S.stT = S.flatT = 0; });
+  const m = { vx: 0, vy: 0, phase: 0, go: 0, spot: -1, last: performance.now(), pick: 0 };
+  let goal = null;
+  c.loop(now => {
+    const Z = c.Z;
+    m.dt = Math.min(2, (now - m.last) / 16.67); m.last = now; m.now = now;
+    if (!goal || now - m.pick > 220) { m.pick = now; goal = followSpot(p, PEN, m.spot); m.spot = goal.i; }
+    const dx = goal.x - S.x, dy = goal.y - S.y, d = Math.hypot(dx, dy) || 1;
+    const top = g.speed * Z * Math.min(1, d / (60 * Z)), k = 1 - Math.pow(.86, m.dt);
+    m.vx += (dx / d * top - m.vx) * k; m.vy += (dy / d * top - m.vy) * k;
+    if (d < 3 * Z) { m.vx *= .7; m.vy *= .7; }
+    S.x += m.vx * m.dt; S.y += m.vy * m.dt;
+    const sp = Math.hypot(m.vx, m.vy);
+    m.phase += sp * m.dt; m.go += ((sp > .25 * Z ? 1 : 0) - m.go) * .15;
+    if (p.A.facing && Math.abs(m.vx) > .4 * Z) S.dir = m.vx < 0 ? -1 : 1;
+    g.f(c, m);
+    c.look(PEN.x, PEN.y);
+  });
+  while (p.following && performance.now() - PEN.t < 6000) await c.W(200);
+  c.loop(null); c.lookOff(); p.following = false; S.rotFree = 0; S.hop = 0; S.tilt = 0; S.stT = S.flatT = 0;
+  S.rot = ((S.rot % 360) + 540) % 360 - 180;
+};
+// flung off: out to the corner farthest from the pen, then the pet's own landing
+G.flung = async (c, land) => {
+  const p = c.p, S = c.S, { W, H } = p.bounds(), Z = c.Z, pad = 10 * Z;
+  p.following = false; p.followCool = performance.now() + 30000;
+  const corners = [[pad, pad + 40 * Z], [W - pad, pad], [pad, H - pad], [W - pad, H - pad]].map(([x, y]) => ({ x, y }));
+  const far = corners.sort((a, b) => Math.hypot(b.x + 40 * Z - PEN.x, b.y + 40 * Z - PEN.y) - Math.hypot(a.x + 40 * Z - PEN.x, a.y + 40 * Z - PEN.y))[0];
+  c.face('dizzy'); c.mouth(true); c.kick(.8);
+  const r0 = S.rot, turns = Math.sign((far.x - S.x) || 1);
+  await c.T({ ...far, dur: 700, ease: t => 1 - Math.pow(1 - t, 2.6), mode: 'throw', hop: t => -40 * Math.sin(Math.PI * t), rot: t => r0 + 360 * turns * t });
+  S.rot = 0; c.mouth(false); c.face('rest');
+  await land(c);
+};
+
+// the review panel can't hold a real pen: write a line with the simulated one and let the pet tag along
+async function followDemo(c, shake) {
+  const S = c.S, at = c.P(-150, -30), feed = q => penSample(q.x, q.y, true);
+  c.pen.show(at.x, at.y); penSample(at.x, at.y, false);
+  G.follow(c).catch(() => {});
+  const line = async (x, y, len, dur) => { const g = await c.pen.trace(cursive(0, 0, len), { x, y }, dur, { w: 1.4, life: 6000, tick: feed }); await c.W(0); return g; };
+  await line(at.x, at.y, 70, 2300);
+  if (!shake) { await c.pen.to(at.x, at.y + 26 * c.Z, 400, q => penSample(q.x, q.y, false)); await line(at.x, at.y + 26 * c.Z, 60, 2000); await c.W(1200); c.p.following = false; await c.W(300); return; }
+  await c.W(400);
+  const q0 = { ...c.pen.pos };
+  for (let i = 0; i < 6 && c.p.following; i++) await c.pen.to(q0.x + (i % 2 ? -60 : 60) * c.Z, q0.y + (i % 2 ? 8 : -8) * c.Z, 90, q => penSample(q.x, q.y, false));
+  await c.W(2600);
+}
+const followActs = (land) => {
+  return async (c) => {
+    if (c.opts.shaken) return G.flung(c, land);
+    return followDemo(c, true);
+  };
+};
+const followMode = async c => (c.sim ? followDemo(c, false) : G.follow(c));
+const LANDINGS = {
+  apple:  async c => { await c.T({ dx: c.S.x < c.p.bounds().W / 2 ? 16 : -16, dur: 900, rot: t => 720 * (1 - Math.pow(1 - t, 3)) }); c.S.rot = 0; c.face('dizzy', 900); await c.W(900); },
+  duck:   async c => { c.S.drive = 'flap'; await c.W(700); c.S.drive = null; await c.A([{ transform: 'none' }, { transform: 'rotate(-6deg)' }, { transform: 'rotate(6deg)' }, { transform: 'rotate(-4deg)' }, { transform: 'none' }], 500); },
+  rock:   async c => { c.crack(); c.dust(2); c.kick(1); await c.W(700); c.look(c.S.x + 300 * c.S.dir, c.S.y); c.sym('dots'); await c.W(1200); c.lookOff(); },
+  cat:    async c => { c.face('closed'); c.S.tilt = -8; c.loop(now => { c.S.tilt = -8 + Math.sin(now / 120) * 3; }); await c.W(1500); c.loop(null); c.S.tilt = 0; c.face('rest'); },
+  dog:    async c => { await G.spinInPlace(c, 1, 600); c.face('happy'); c.loop(now => { c.S.leaf = Math.sin(now / 70) * 30; }); await c.W(1400); c.loop(null); c.face('rest'); },
+  bird:   async c => { c.S.drive = 'flap'; const q = c.P(40, 20); fx(FX.feather, q.x, q.y, { dur: 1600, fn: t => ({ x: Math.sin(t * 6) * 10 * c.Z, y: 50 * c.Z * t, r: Math.sin(t * 6) * 40, o: fade(t, .7) }) }); await c.W(700); c.S.drive = null; await c.W(700); },
+  ice:    async c => { ICE.splat(c, 1.2); c.spin(1500); await c.W(1600); },
+  puffer: async c => { c.S.puffT = 1.3; c.sym('anger'); await c.W(1500); c.S.puffT = 1; await c.W(400); },
+};
+for (const k of KINDS) {
+  const sp = specOf(k).cols[FOLLOW];
+  if (!sp || !ACT[k]) continue;
+  ACT[k][FOLLOW] = { [sp[0].title]: followMode, [sp[1].title]: followActs(LANDINGS[k] || LANDINGS.ice) };
+}
+
 /* ---------- review panel ---------- */
-const GESTURE_COLS = [['出场', 'auto', '自动'], ['轻点', 'finger', '手指'], ['抚摸', 'finger', '手指'], ['拖动 · 甩出', 'finger', '手指'], ['悬停', 'pencil', 'Pencil'], ['画 · 戳', 'pencil', 'Pencil'], ['离场', 'auto', '自动']];
+const GESTURE_COLS = [['出场', 'auto', '自动'], ['轻点', 'finger', '手指'], ['抚摸', 'finger', '手指'], ['拖动 · 甩出', 'finger', '手指'], ['悬停', 'pencil', 'Pencil'], ['画 · 戳', 'pencil', 'Pencil'], [FOLLOW, 'pencil', 'Pencil'], ['离场', 'auto', '自动']];
 const SELF_COLS = [['走动'], ['姿态'], ['小动作'], ['犯困 · 睡觉'], ['对周围']];
 const Panel = (() => {
   const el = document.getElementById('panel');
@@ -2234,7 +2408,7 @@ const Panel = (() => {
       `<div class="ph"><div class="pets">${KINDS.map(x => `<button data-kind="${x}" class="${x === k ? 'on' : ''}" title="${PET[x].svg}">${thumb(PET_SVG[PET[x].svg])}</button>`).join('')}</div>` +
       `<div class="row"><button class="tog ${AUTO.on ? 'on' : ''}" data-tog="auto">自主行为 ${AUTO.on ? '开' : '关'}</button><button class="tog ${isNight() ? 'on' : ''}" data-tog="night">夜里</button><button class="tog" data-tog="reset">重置</button></div>` +
       `<div class="now">${PET[k].svg} · <span>${sp.trait}</span><br><span>点按钮播放；手势触发的动作也会显示在这里</span></div></div>` +
-      `<div class="list"><h2>手势交互</h2><p>Pencil 那两列用模拟笔演示；拖动的第一项是拿在手里的样子。</p>` +
+      `<div class="list"><h2>手势交互</h2><p>Pencil 那几列用模拟笔演示；拖动的第一项是拿在手里的样子。</p>` +
       GESTURE_COLS.map(([c, cls, tag]) => sec(c, cls, tag)).join('') +
       `<h2>自主行为 · 不依赖交互</h2><p>每 6–15 秒挑一件；约 1 分钟犯困，3 分钟睡着，任何交互都会叫醒。</p>` +
       SELF_COLS.map(([c]) => sec(c, 'self', '自主')).join('') + '</div>';
@@ -2276,7 +2450,7 @@ const Panel = (() => {
     if (!pet || pet.leaving) spawn(curKind(), true);
     else home(pet);
     if (col === '离场') { pet.leave(title, { respawn: true }); return; }
-    const sim = ['拖动 · 甩出', '悬停', '画 · 戳'].includes(col);
+    const sim = ['拖动 · 甩出', '悬停', '画 · 戳', FOLLOW].includes(col);
     if (col === '犯困 · 睡觉' && pet.S.sleep === 0 && /叫醒/.test(specOf(pet.kind).cols[col].find(v => v.title === title)?.cond || '')) {
       // wake-up needs something to wake from
       pet.act(col, specOf(pet.kind).cols[col][1].title).then(() => setTimeout(() => pet && pet.act(col, title, { sim }), 1600));

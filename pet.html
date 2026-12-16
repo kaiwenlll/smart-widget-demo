@@ -208,6 +208,7 @@
 <div id="hint">
   手指：点一下 · 按住摸摸 · 拖动 · 甩出去 —— 每次从反应池里随机挑<br>
   右侧面板：逐个检查交互表里的每个动作（Pencil 用模拟笔演示）<br>
+  鼠标当笔：在纸上拖动写字，它有时会跟着笔尖；甩一甩或乱划两下，把它甩到角落<br>
   放着不管，它会自己活动；约 1 分钟犯困，3 分钟睡着
 </div>
 
@@ -948,6 +949,7 @@ class Pet {
     S.move = null; S.phys = null; S.hop = 0; S.drive = null; S.loop = null; S.tilt = 0;
     S.flatT = 0; S.stT = 0; S.puffK = .2; S.puffT = 1; S.leafT = 0; S.heavy = 0;
     S.opT = 1;
+    if (S.rotFree) { S.rotFree = 0; S.rot = ((S.rot % 360) + 540) % 360 - 180; }
     this.gaze = null; this.eyeSpin = 0; this.gRot = 0;
     this.animEl.getAnimations().forEach(a => a.cancel());
     this.artEl.getAnimations({ subtree: true }).forEach(a => a.cancel());
@@ -1277,7 +1279,7 @@ class Pet {
         else { S.puffK = .04; S.puffT = 1; setTimeout(() => { S.puffK = .2; }, 1500); this.face('rest'); }
       }
     }
-    const rotDriven = S.move?.rot || (S.phys && S.phys.roll);
+    const rotDriven = S.move?.rot || (S.phys && S.phys.roll) || S.rotFree;
     if (!rotDriven) { S.rotV = (S.rotV + (0 - S.rot) * .08) * .82; S.rot += S.rotV * dt; }
 
     if (!this.press && !Pop.owner) this.autoTick(now);
